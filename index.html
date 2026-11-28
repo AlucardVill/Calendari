@@ -3203,6 +3203,59 @@ function parseSpanishClockParts(hourStr, minStr, meridiemStr) {
   return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
 }
 
+function normalizeSearchStr(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function formatDateISO(dateObj) {
+  return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
+}
+
+function addDaysToISO(isoStr, days) {
+  const [y, m, d] = isoStr.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + days);
+  return formatDateISO(dt);
+}
+
+function diffMinutesHHMM(startHHMM, endHHMM) {
+  if (!startHHMM || !endHHMM) return 0;
+  const [h1, m1] = startHHMM.split(':').map(Number);
+  const [h2, m2] = endHHMM.split(':').map(Number);
+  const diff = (h2 * 60 + m2) - (h1 * 60 + m1);
+  return diff > 0 ? diff : 0;
+}
+
+function hhmmToMinutes(hhmm) {
+  if (!hhmm) return 0;
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function minutesToHHMM(totalMins) {
+  if (totalMins >= 1440) return '23:59';
+  const clamped = Math.max(0, totalMins);
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function extractWeekdaysFromText(text) {
+  const map = {
+    lunes: 0, martes: 1, miercoles: 2, jueves: 3,
+    viernes: 4, sabado: 5, domingo: 6
+  };
+  const norm = normalizeSearchStr(text);
+  const found = new Set();
+  Object.keys(map).forEach(dayName => {
+    if (new RegExp(`\\b${dayName}s?\\b`).test(norm)) found.add(map[dayName]);
+  });
+  return Array.from(found);
+}
+
 function extractFallbackFromPrompt(userText, now) {
   const text = (userText || '').toLowerCase();
   const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -3210,8 +3263,7 @@ function extractFallbackFromPrompt(userText, now) {
   let endHHMM = null;
   let durationMins = 0;
 
-  // 1. Detectar rangos explícitos (ej: "de 5pm a 8pm", "de 5 a 8 de la tarde", "desde las 17:00 hasta las 20:00")
-  const rangeRegex = /(?:(?:de|desde)\s+)?(las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?\s*(?:a|hasta|-|–)\s*(las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?/i;
+  const rangeRegex = /(?:(?:de|desde)\s+)?(las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?\s*(?:a|hasta|-|–|para\s+las?)\s*(las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?/i;
   const rangeMatch = text.match(rangeRegex);
 
   if (rangeMatch) {
@@ -3232,7 +3284,6 @@ function extractFallbackFromPrompt(userText, now) {
     }
   }
 
-  // 2. Si no hubo rango, buscar hora puntual ("a las 5pm") o relativa ("a partir de ahora", "en 2 horas")
   if (!startHHMM) {
     const singleTimeMatch = text.match(/\ba\s+las?\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?/i);
     if (singleTimeMatch) {
@@ -3249,7 +3300,6 @@ function extractFallbackFromPrompt(userText, now) {
     }
   }
 
-  // 3. Extraer duración explícita si no se especificó hora de fin
   if (!endHHMM) {
     if (/\bhora y media\b/.test(text)) {
       durationMins = 90;
@@ -3267,9 +3317,397 @@ function extractFallbackFromPrompt(userText, now) {
   return { startHHMM, endHHMM, durationMins };
 }
 
+function refreshCalendarAndBars() {
+  lastDayMarksSig = '';
+  renderDayTaskMarks();
+  renderActiveWindow();
+  drawCalendar();
+}
+
+function detectAiIntent(data, userText) {
+  const norm = normalizeSearchStr(userText);
+  const rawAction = normalizeSearchStr(data.accionIA);
+
+  if (/\b(temporizador|temporizadores|timer|timers|cronometro)\b/.test(norm) || rawAction === 'temporizador') {
+    return 'temporizador';
+  }
+  if (/\b(divide|divideme|reparte|partir|bloques de)\b/.test(norm) || rawAction === 'dividir_dia') {
+    return 'dividir_dia';
+  }
+  if (/\b(marca|marcar|completa|completar|termina|finaliza|hecha|hecho|realizada|pendiente)\b/.test(norm) || rawAction === 'completar') {
+    return 'completar';
+  }
+  if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar)\b/.test(norm) || rawAction === 'eliminar') {
+    return 'eliminar';
+  }
+  if (/\b(pasa|pasar|mueve|mover|reprograma|reprogramar|traslada|cambia)\b/.test(norm) || rawAction === 'mover') {
+    return 'mover';
+  }
+  return 'crear';
+}
+
+function extractSubjectKeyword(userText, aiTitle) {
+  if (aiTitle && aiTitle.trim() && !/^(accion|tarea|entorno|evento)$/i.test(normalizeSearchStr(aiTitle))) {
+    return normalizeSearchStr(aiTitle);
+  }
+  const cleaned = normalizeSearchStr(userText)
+    .replace(/\b(marca|marcar|como|hecha|hecho|completada|completado|elimina|eliminar|borra|borrar|quita|quitar|mueve|mover|pasa|pasar|reprograma|la|el|los|las|un|una|del|de|al|a|tarea|accion|acciones|entorno|entornos|sin completar|pendientes?|hoy|manana|este mes|semana)\b/g, ' ')
+    .replace(/\b\d{1,2}(:\d{2})?\s*(am|pm)?\b/g, ' ')
+    .replace(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned;
+}
+
+// 1. Dividir el día en bloques (ej. "divideme el dia en bloques de dos horas de entornos llamados tiempo libre")
+function handleDivideDay(data, userText, now) {
+  const todayISO = formatDateISO(now);
+  const norm = normalizeSearchStr(userText);
+  const baseDateStr = /\bmanana\b/.test(norm)
+    ? addDaysToISO(todayISO, 1)
+    : (/\bhoy\b/.test(norm) ? todayISO : normalizeAiDate(data.fecha, now));
+
+  const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
+  const mI = month1 - 1;
+  const wInfo = getWeekForDay(year, mI, dayNum);
+  if (!wInfo) throw new Error("Fecha fuera de rango válido.");
+  ensureYearTracked(year);
+
+  const fallback = extractFallbackFromPrompt(userText, now);
+  const stepMins = fallback.durationMins > 0
+    ? fallback.durationMins
+    : (Number(data.duracionMinutos) > 0 ? Number(data.duracionMinutos) : 120);
+
+  let startMins = fallback.startHHMM ? hhmmToMinutes(fallback.startHHMM) : (data.horaInicio ? hhmmToMinutes(normalizeAiTime(data.horaInicio)) : 480); // 08:00 por defecto
+  let endMins = fallback.endHHMM ? hhmmToMinutes(fallback.endHHMM) : (data.horaFin ? hhmmToMinutes(normalizeAiTime(data.horaFin)) : 1320); // 22:00 por defecto
+
+  if (/\b(todo el dia|24 horas|completo)\b/.test(norm) && !fallback.startHHMM && !fallback.endHHMM) {
+    startMins = 0;
+    endMins = 1440;
+  }
+  if (endMins <= startMins) endMins = Math.min(1440, startMins + stepMins * 4);
+
+  const tipo = /\bentornos?\b/.test(norm) || String(data.tipo || '').toLowerCase().includes('entorno') ? 'entorno' : 'accion';
+  const namedMatch = userText.match(/\bllamad[oa]s?\s+["']?([^"']+?)["']?(?:\s+(?:en|de|para|color)\b|$)/i);
+  const titulo = (namedMatch ? namedMatch[1] : (data.titulo || (tipo === 'entorno' ? 'Bloque' : 'Acción'))).trim();
+  const color = resolveAiColor(data.color, tipo, userText);
+
+  let created = 0;
+  const q = Math.floor(mI / 3);
+  const localM = mI % 3;
+  const wN = mI * 10 + wInfo.localW;
+  const tK = `${year}-${wN}`;
+  if (tipo !== 'entorno' && !tasksData[tK]) tasksData[tK] = [];
+
+  for (let cur = startMins; cur + stepMins <= endMins; cur += stepMins) {
+    const hIni = minutesToHHMM(cur);
+    const hFin = minutesToHHMM(cur + stepMins);
+    if (tipo === 'entorno') {
+      entornosData.push({
+        id: Date.now() + created,
+        text: titulo,
+        color,
+        hour: hIni,
+        hourEnd: hFin,
+        year,
+        q,
+        months: [localM],
+        weeks: [wInfo.localW],
+        days: [wInfo.dayIdx]
+      });
+    } else {
+      tasksData[tK].push({
+        id: Date.now() + created,
+        text: titulo,
+        done: false,
+        day: wInfo.dayIdx,
+        hour: hIni,
+        hourEnd: hFin,
+        color
+      });
+    }
+    created++;
+  }
+
+  if (created === 0) return 'El rango horario es menor que la duración de cada bloque.';
+
+  if (tipo === 'entorno') safeSetItem('wkEntornos', JSON.stringify(entornosData));
+  else safeSetItem('wkTasks', JSON.stringify(tasksData));
+
+  refreshCalendarAndBars();
+  return `Se crearon ${created} bloques de ${tipo} "${titulo}" para ${baseDateStr} (${minutesToHHMM(startMins)} - ${minutesToHHMM(endMins)}).`;
+}
+
+// 2. Mover / reprogramar acciones o entornos existentes
+function handleMoveSchedule(data, userText, now) {
+  const todayISO = formatDateISO(now);
+  const norm = normalizeSearchStr(userText);
+  const fallback = extractFallbackFromPrompt(userText, now);
+
+  const mentionsAllPending = /\b(todas?|todos|sin completar|pendientes?|no completadas?)\b/.test(norm);
+  const soloPendientes = Boolean(data.soloPendientes) || /\b(sin completar|pendientes?|no completadas?)\b/.test(norm);
+
+  let srcDateISO = todayISO;
+  if (/\bde manana\b/.test(norm)) srcDateISO = addDaysToISO(todayISO, 1);
+  else if (/\bde ayer\b/.test(norm)) srcDateISO = addDaysToISO(todayISO, -1);
+  else if (!/\bde hoy\b/.test(norm) && data.fecha) srcDateISO = normalizeAiDate(data.fecha, now);
+
+  let dstDateISO = srcDateISO;
+  if (/\b(para|a)\s+manana\b/.test(norm)) dstDateISO = addDaysToISO(todayISO, 1);
+  else if (/\b(para|a)\s+hoy\b/.test(norm)) dstDateISO = todayISO;
+  else if (data.fechaDestino) dstDateISO = normalizeAiDate(data.fechaDestino, now);
+
+  const srcHora = fallback.startHHMM || normalizeAiTime(data.horaInicio);
+  const dstHora = fallback.endHHMM || normalizeAiTime(data.horaDestino);
+  const keyword = mentionsAllPending ? '' : extractSubjectKeyword(userText, data.titulo);
+
+  const [sY, sM1, sD] = srcDateISO.split('-').map(Number);
+  const [dY, dM1, dD] = dstDateISO.split('-').map(Number);
+  const srcW = getWeekForDay(sY, sM1 - 1, sD);
+  const dstW = getWeekForDay(dY, dM1 - 1, dD);
+  if (!srcW || !dstW) throw new Error('Fecha origen o destino fuera de rango.');
+  ensureYearTracked(dY);
+
+  const srcKey = `${sY}-${(sM1 - 1) * 10 + srcW.localW}`;
+  const dstKey = `${dY}-${(dM1 - 1) * 10 + dstW.localW}`;
+  const srcList = tasksData[srcKey] || [];
+  if (!tasksData[dstKey]) tasksData[dstKey] = [];
+
+  const toMove = [];
+  const remaining = [];
+
+  for (const t of srcList) {
+    if (t.day !== srcW.dayIdx) { remaining.push(t); continue; }
+    if (soloPendientes && t.done) { remaining.push(t); continue; }
+    if (srcHora && t.hour !== srcHora) { remaining.push(t); continue; }
+    if (keyword && !normalizeSearchStr(t.text).includes(keyword)) { remaining.push(t); continue; }
+    toMove.push(t);
+  }
+
+  if (toMove.length > 0) {
+    tasksData[srcKey] = remaining;
+    for (const t of toMove) {
+      const origDur = diffMinutesHHMM(t.hour, t.hourEnd);
+      t.day = dstW.dayIdx;
+      if (dstHora) {
+        t.hour = dstHora;
+        if (origDur > 0) t.hourEnd = addMinutesToHHMM(dstHora, origDur);
+      }
+      tasksData[dstKey].push(t);
+    }
+    safeSetItem('wkTasks', JSON.stringify(tasksData));
+    refreshCalendarAndBars();
+    const horaInfo = dstHora ? ` a las ${dstHora}` : '';
+    return `Se movieron ${toMove.length} acción(es) de ${srcDateISO} a ${dstDateISO}${horaInfo}.`;
+  }
+
+  // Si no hubo acción coincidente, intentar mover un entorno en esa fecha/hora
+  const sMI = sM1 - 1;
+  const sQ = Math.floor(sMI / 3);
+  const sLocalM = sMI % 3;
+  let movedEntornos = 0;
+
+  for (const e of entornosData) {
+    if (e.year !== sY || e.q !== sQ || !e.months.includes(sLocalM) || !e.weeks.includes(srcW.localW) || !e.days.includes(srcW.dayIdx)) continue;
+    if (srcHora && e.hour !== srcHora) continue;
+    if (keyword && !normalizeSearchStr(e.text).includes(keyword)) continue;
+
+    const origDur = diffMinutesHHMM(e.hour, e.hourEnd);
+    const newHour = dstHora || e.hour;
+    const newHourEnd = (dstHora && origDur > 0) ? addMinutesToHHMM(dstHora, origDur) : e.hourEnd;
+
+    if (srcDateISO === dstDateISO) {
+      e.hour = newHour;
+      e.hourEnd = newHourEnd;
+    } else {
+      const dMI = dM1 - 1;
+      entornosData.push({
+        ...e,
+        id: Date.now() + movedEntornos,
+        hour: newHour,
+        hourEnd: newHourEnd,
+        year: dY,
+        q: Math.floor(dMI / 3),
+        months: [dMI % 3],
+        weeks: [dstW.localW],
+        days: [dstW.dayIdx]
+      });
+    }
+    movedEntornos++;
+  }
+
+  if (movedEntornos > 0) {
+    safeSetItem('wkEntornos', JSON.stringify(entornosData));
+    refreshCalendarAndBars();
+    return `Se reprogramaron ${movedEntornos} entorno(s) a ${dstDateISO}${dstHora ? ` (${dstHora})` : ''}.`;
+  }
+
+  return 'No encontré acciones ni entornos que coincidan para mover.';
+}
+
+// 3. Marcar acciones como completadas o pendientes
+function handleCompleteTask(data, userText, now) {
+  const norm = normalizeSearchStr(userText);
+  const markAsDone = !/\b(desmarca|no hecha|pendiente|incompleta)\b/.test(norm);
+  const keyword = extractSubjectKeyword(userText, data.titulo);
+
+  const todayISO = formatDateISO(now);
+  const [tY, tM1, tD] = todayISO.split('-').map(Number);
+  const todayW = getWeekForDay(tY, tM1 - 1, tD);
+  const todayKey = todayW ? `${tY}-${(tM1 - 1) * 10 + todayW.localW}` : '';
+
+  const allKeys = Object.keys(tasksData);
+  const orderedKeys = todayKey ? [todayKey, ...allKeys.filter(k => k !== todayKey)] : allKeys;
+
+  let updated = 0;
+  let lastTitle = '';
+
+  for (const key of orderedKeys) {
+    const list = tasksData[key] || [];
+    for (const t of list) {
+      if (key === todayKey && todayW && t.day !== todayW.dayIdx && keyword) continue;
+      if (t.done === markAsDone) continue;
+      if (keyword && !normalizeSearchStr(t.text).includes(keyword)) continue;
+
+      t.done = markAsDone;
+      updated++;
+      lastTitle = t.text;
+      if (keyword) break;
+    }
+    if (updated > 0 && keyword) break;
+  }
+
+  if (updated === 0) {
+    return keyword
+      ? `No encontré ninguna acción pendiente con "${keyword}".`
+      : 'No encontré acciones pendientes para marcar.';
+  }
+
+  safeSetItem('wkTasks', JSON.stringify(tasksData));
+  refreshCalendarAndBars();
+  return updated === 1
+    ? `Acción "${lastTitle}" marcada como ${markAsDone ? 'completada' : 'pendiente'}.`
+    : `Se marcaron ${updated} acciones como ${markAsDone ? 'completadas' : 'pendientes'}.`;
+}
+
+// 4. Eliminar acciones o entornos (incluyendo días específicos como "los viernes de este mes")
+function handleDeleteSchedule(data, userText, now) {
+  const norm = normalizeSearchStr(userText);
+  const isEntorno = /\bentornos?\b/.test(norm) || String(data.tipo || '').toLowerCase().includes('entorno');
+  const keyword = extractSubjectKeyword(userText, data.titulo);
+  const weekdays = extractWeekdaysFromText(userText);
+  const targetThisMonth = /\b(este mes|mes actual)\b/.test(norm) || data.alcance === 'mes';
+
+  if (isEntorno) {
+    const targetYear = now.getFullYear();
+    const targetQ = Math.floor(now.getMonth() / 3);
+    const targetLocalM = now.getMonth() % 3;
+    const nextEntornos = [];
+    let affected = 0;
+
+    for (const e of entornosData) {
+      const nameMatches = !keyword || normalizeSearchStr(e.text).includes(keyword);
+      const monthMatches = !targetThisMonth || (e.year === targetYear && e.q === targetQ && e.months.includes(targetLocalM));
+
+      if (!nameMatches || !monthMatches) {
+        nextEntornos.push(e);
+        continue;
+      }
+
+      if (weekdays.length > 0) {
+        const hasTargetDay = e.days.some(d => weekdays.includes(d));
+        if (!hasTargetDay) {
+          nextEntornos.push(e);
+          continue;
+        }
+        affected++;
+        const remainingDays = e.days.filter(d => !weekdays.includes(d));
+
+        if (targetThisMonth && e.months.length > 1) {
+          // Conservar intactos los demás meses del trimestre
+          nextEntornos.push({
+            ...e,
+            months: e.months.filter(m => m !== targetLocalM)
+          });
+          if (remainingDays.length > 0) {
+            nextEntornos.push({
+              ...e,
+              id: Date.now() + affected,
+              months: [targetLocalM],
+              days: remainingDays
+            });
+          }
+        } else if (remainingDays.length > 0) {
+          nextEntornos.push({ ...e, days: remainingDays });
+        }
+      } else {
+        affected++;
+      }
+    }
+
+    if (affected === 0) return 'No encontré ningún entorno que coincida para eliminar.';
+    entornosData = nextEntornos;
+    safeSetItem('wkEntornos', JSON.stringify(entornosData));
+    refreshCalendarAndBars();
+    return `Se actualizó/eliminó el entorno (${affected} coincidencia(s)).`;
+  }
+
+  // Eliminar acciones
+  let deletedTasks = 0;
+  const todayISO = formatDateISO(now);
+  const filterToday = /\bhoy\b/.test(norm);
+  const [tY, tM1, tD] = todayISO.split('-').map(Number);
+  const todayW = getWeekForDay(tY, tM1 - 1, tD);
+  const todayKey = todayW ? `${tY}-${(tM1 - 1) * 10 + todayW.localW}` : '';
+
+  for (const key of Object.keys(tasksData)) {
+    if (filterToday && key !== todayKey) continue;
+    const before = tasksData[key].length;
+    tasksData[key] = tasksData[key].filter(t => {
+      if (filterToday && todayW && t.day !== todayW.dayIdx) return true;
+      if (weekdays.length > 0 && !weekdays.includes(t.day)) return true;
+      if (keyword && !normalizeSearchStr(t.text).includes(keyword)) return true;
+      return false;
+    });
+    deletedTasks += (before - tasksData[key].length);
+  }
+
+  if (deletedTasks === 0) return 'No encontré acciones que coincidan para eliminar.';
+  safeSetItem('wkTasks', JSON.stringify(tasksData));
+  refreshCalendarAndBars();
+  return `Se eliminaron ${deletedTasks} acción(es).`;
+}
+
+// 5. Control rápido de temporizadores
+function handleTimerCommand(data, userText) {
+  const norm = normalizeSearchStr(userText);
+  const action = /\b(deten|detener|para|parar|pausa|pausar|stop)\b/.test(norm)
+    ? 'detener'
+    : (/\b(busca|buscar|muestra|mostrar|oculta|oculto|abre|abrir)\b/.test(norm) ? 'buscar' : 'iniciar');
+
+  const timerName = normalizeSearchStr(userText)
+    .replace(/\b(inicia|iniciar|arranca|pon|deten|detener|para|parar|pausa|pausar|busca|buscar|muestra|mostrar|abre|abrir|el|la|los|las|un|una|de|del|temporizador|temporizadores|timer|timers|oculto|ocultos)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (typeof window.aiControlTimer === 'function') {
+    return window.aiControlTimer({ action, timerName });
+  }
+
+  return `Comando de temporizador detectado (${action}${timerName ? `: "${timerName}"` : ''}), pendiente de conectar con las funciones de temporizadores de tu app.`;
+}
+
 function applyParsedSchedule(data, userText) {
   const now = new Date();
-  const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const intent = detectAiIntent(data, userText);
+
+  if (intent === 'dividir_dia') return handleDivideDay(data, userText, now);
+  if (intent === 'mover') return handleMoveSchedule(data, userText, now);
+  if (intent === 'completar') return handleCompleteTask(data, userText, now);
+  if (intent === 'eliminar') return handleDeleteSchedule(data, userText, now);
+  if (intent === 'temporizador') return handleTimerCommand(data, userText);
+
+  const todayISO = formatDateISO(now);
   const fallback = extractFallbackFromPrompt(userText, now);
 
   const mentionsNowOrToday = /\b(hoy|ahora|a partir de ahora|desde ahora|en este momento|ya)\b/i.test(userText)
@@ -3345,10 +3783,7 @@ function applyParsedSchedule(data, userText) {
     safeSetItem('wkTasks', JSON.stringify(tasksData));
   }
 
-  lastDayMarksSig = '';
-  renderDayTaskMarks();
-  renderActiveWindow();
-  drawCalendar();
+  refreshCalendarAndBars();
 
   const rango = horaInicio ? (horaFin ? `${horaInicio} - ${horaFin}` : horaInicio) : 'Todo el día';
   return `${tipo === 'entorno' ? 'Entorno' : 'Acción'} "${titulo}" creado para ${baseDateStr} (${rango}).`;
@@ -3374,25 +3809,29 @@ async function runLocalAiCommand() {
     const hoyISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const horaActual = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-  const systemPrompt = `Eres un extractor de calendario. Hoy es ${dias[now.getDay()]} ${hoyISO}, hora actual ${horaActual}.
+const systemPrompt = `Eres el asistente de calendario y temporizadores. Hoy es ${dias[now.getDay()]} ${hoyISO}, hora actual ${horaActual}.
 Convierte la orden del usuario exclusivamente en un objeto JSON válido:
 {
+  "accionIA": "crear" | "dividir_dia" | "mover" | "completar" | "eliminar" | "temporizador",
   "tipo": "entorno" o "accion",
-  "titulo": "nombre corto sin colores ni horas",
+  "titulo": "nombre limpio de la actividad o temporizador",
   "fecha": "YYYY-MM-DD",
+  "fechaDestino": "YYYY-MM-DD" o null,
   "horaInicio": "HH:MM" en 24h o null,
-  "duracionMinutos": número entero o null,
   "horaFin": "HH:MM" en 24h o null,
+  "horaDestino": "HH:MM" en 24h o null,
+  "duracionMinutos": número entero o null,
+  "soloPendientes": false,
   "color": "#RRGGBB" o null,
-  "alcance": "dia",
+  "alcance": "dia" | "mes" | "trimestre",
   "diasSemana": []
 }
 Reglas estrictas:
-1. Si dice "entorno", tipo="entorno". Si no, tipo="accion".
-2. Si dice "a partir de ahora" o "desde ahora", pon "fecha": "${hoyISO}" y "horaInicio": "${horaActual}".
-3. Si NO pide repetir en varios días o todo el mes/trimestre, pon SIEMPRE "alcance": "dia" y "diasSemana": [].
+1. Detecta la intención en "accionIA": crear, dividir_dia (bloques repetidos en un día), mover (reprogramar), completar (marcar hecha), eliminar (borrar) o temporizador.
+2. Si dice "entorno", tipo="entorno". Si no, tipo="accion".
+3. Si dice "a partir de ahora", pon "fecha": "${hoyISO}" y "horaInicio": "${horaActual}".
 4. "de dos horas" = "duracionMinutos": 120. "3 de la tarde" = "15:00".
-5. Responde SOLO con el JSON.`;
+5. Responde SOLO con el JSON.`;  
 
  const reply = await engine.chat.completions.create({
       messages: [

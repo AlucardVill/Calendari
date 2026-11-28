@@ -1075,6 +1075,7 @@ body.focus-mode #focus-frame {
 <div class="header-top">
 <h2 class="header-title">Timer</h2>
 <div class="header-btns-top">
+<button class="header-menu-btn" onclick="openAiModal()" aria-label="Asistente IA" title="Crear con IA"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg></button>
 <button class="header-menu-btn" onclick="openFocusModal()" aria-label="Focus"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg></button>
 <button class="header-menu-btn" onclick="openGeneralModal()" aria-label="Menú"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
 </div>
@@ -1160,6 +1161,28 @@ body.focus-mode #focus-frame {
 <div id="modal-content-newbox" style="display:none;"><h3 style="color:var(--accent);margin-bottom:18px;">Nueva Caja</h3><div class="tc-desc" style="margin-bottom:12px;"><input type="text" id="inp-newbox-name" placeholder="Nombre"></div><div class="tc-row"><div class="tc-field" style="grid-column:span 2;"><label>Color</label><input type="color" id="inp-newbox-color" value="#3b82f6"></div></div><div class="modal-actions"><button class="btn btn-cancel" onclick="closeModal()">Cancelar</button><button class="btn btn-save" onclick="saveNewBox()">Crear</button></div></div>
 <div id="modal-content-boxcontents" style="display:none;"><h3 id="bc-title" style="color:var(--accent);margin-bottom:14px;">Caja</h3><div id="bc-timer-list" style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;margin-bottom:14px;"></div><div class="modal-actions" style="flex-wrap:wrap;"><button class="btn btn-cancel" onclick="closeModal()">Cerrar</button><button class="btn btn-delete" id="bc-delete-box-btn" onclick="deleteBoxFromContents()" style="flex:0 0 auto;padding:12px 18px;">Eliminar Caja</button></div></div>
 <div id="modal-content-focus" style="display:none;"><h3 style="color:var(--accent);margin-bottom:14px;display:flex;align-items:center;gap:8px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="width:16px;height:16px;"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg>Concentración</h3><div style="font-size:0.6rem;color:var(--subtext);text-transform:uppercase;letter-spacing:0.08em;font-weight:700;margin-bottom:6px;">Selección rápida</div><div id="focus-quick-options" style="display:flex;flex-direction:column;gap:6px;"></div><div class="focus-modal-section-label">Manual</div><div class="focus-list-scroll" id="focus-manual-list"></div><div class="modal-actions" style="margin-top:14px;"><button class="btn btn-cancel" onclick="closeModal()">Cancelar</button><button class="btn btn-save" onclick="applyManualFocus()">Aplicar</button></div></div>
+<div id="modal-content-ai" style="display:none;">
+  <div class="modal-header-flex">
+    <h3 style="color:#c9a76b;">Asistente Local</h3>
+    <select id="ai-model-select" style="background:var(--input-bg);color:var(--text);border:1px solid var(--border-input);border-radius:8px;padding:4px 8px;font-size:0.68rem;outline:none;">
+      <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">1B · ~710 MB</option>
+      <option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC">1.5B · ~950 MB</option>
+      <option value="Qwen2.5-0.5B-Instruct-q4f16_1-MLC">0.5B · ~400 MB</option>
+    </select>
+  </div>
+  <div id="ai-status-box" style="margin-bottom:10px;padding:9px 11px;background:var(--item-bg);border:1px solid var(--border);border-radius:10px;font-size:0.72rem;color:var(--subtext);">
+    <div id="ai-status-text">Modelo listo para cargar (se guarda offline tras la 1ª descarga).</div>
+    <div id="ai-progress-wrap" style="display:none;margin-top:7px;height:5px;background:var(--track-bg);border-radius:3px;overflow:hidden;">
+      <div id="ai-progress-fill" style="height:100%;width:0%;background:#c9a76b;transition:width 0.2s;"></div>
+    </div>
+  </div>
+  <textarea id="inp-ai-prompt" rows="3" placeholder="Ej: Crea un entorno morado de dos horas a las 3 de la tarde hoy llamado Lectura..." style="width:100%;box-sizing:border-box;background:var(--input-bg);border:1px solid var(--border-input);color:var(--text);border-radius:10px;padding:10px;font-family:inherit;font-size:0.82rem;resize:none;outline:none;"></textarea>
+  <div id="ai-result-feedback" style="display:none;margin-top:8px;padding:9px 11px;border-radius:10px;background:color-mix(in srgb,var(--accent) 12%,var(--item-bg));border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);font-size:0.74rem;color:var(--text);"></div>
+  <div class="modal-actions">
+    <button class="btn btn-cancel" onclick="closeModal()">Cerrar</button>
+    <button class="btn btn-save" id="btn-ai-run" onclick="runLocalAiCommand()" style="background:#c9a76b;color:#0a1112;">Crear</button>
+  </div>
+</div>
 </div>
 </div>
 <div id="minimized-bar"></div>
@@ -2207,7 +2230,7 @@ function renderQuarterDetailBodyInto(bodyEl, win) { if (!bodyEl) return; const q
 function openMetricsModal() { document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none'); document.getElementById('ms-title').innerText = `Cumplimiento T${selectedQuarter + 1} · ${selectedYear}`; renderMetricsModalBody(selectedQuarter); document.getElementById('modal-content-metrics').style.display = 'block'; switchPanelState('modal-content-metrics'); openModal(); }
 function renderMetricsModalBody(q) { let h = ''; let qT = 0, qD = 0; for (let m = 0; m < 3; m++) { const mI = q * 3 + m; let mT = 0, mD = 0; for (let w = 0; w <= 5; w++) { const ts = tasksData[`${selectedYear}-${mI * 10 + w}`] || []; mT += ts.length; mD += ts.filter(t => t.done).length; } const mP = mT === 0 ? 0 : (mD / mT) * 100; h += `<div class="m-bar-row"><div class="m-label">${escapeHtml(meses[mI])}</div><div class="m-progress"><div class="m-fill" style="width:${mP}%"></div></div><div class="m-pct">${Math.round(mP)}%</div></div>`; qT += mT; qD += mD; } const qP = qT === 0 ? 0 : (qD / qT) * 100; h += `<div class="m-bar-row" style="margin-top:18px;padding-top:18px;border-top:1px solid var(--border);"><div class="m-label" style="color:var(--text);font-weight:700;">T${q + 1}</div><div class="m-progress"><div class="m-fill" style="width:${qP}%;background:var(--year-bar);"></div></div><div class="m-pct">${Math.round(qP)}%</div></div>`; let tT = timerStats.length; let sT = timerStats.filter(t => t.success).length; let tP = tT === 0 ? 0 : (sT / tT) * 100; h += `<div class="m-bar-row" style="margin-top:18px;padding-top:18px;border-top:1px solid var(--border);"><div class="m-label" style="color:var(--text);font-weight:700;">Temporizador</div><div class="m-progress"><div class="m-fill" style="width:${tP}%;background:var(--accent);"></div></div><div class="m-pct">${Math.round(tP)}% (${sT}/${tT})</div></div>`; document.getElementById('ms-body').innerHTML = h; }
 function openModal() { if (activeMainPanelId) { const k = 'main-' + activeMainPanelId.replace('modal-content-',''); if (minimizedWindows.has(k)) { minimizedWindows.delete(k); renderMinimizedBar(); persistMinimized(); } } document.getElementById('modal-overlay').classList.add('active'); updateBodyOverflow(); updateTimersDisplayValues(); updateMinimizeBtnVisibility(); }
-function closeModal(e) { if (notesPinned && activeMainPanelId === 'modal-content-notes') return; if (e && e.target.id !== 'modal-overlay') return; flushNotesSave(); if (activeMainPanelId) saveModalState(document.getElementById('main-modal-card'), getMainPanelStateKey()); try { saveModalState(document.getElementById('dual-notes-card'), 'wkModalState-dual-notes'); } catch(_) {} document.getElementById('modal-overlay').classList.remove('active'); document.getElementById('modal-overlay').classList.remove('dual-mode-active'); document.getElementById('main-modal-card').classList.remove('wide'); document.getElementById('main-modal-card').classList.remove('notes-active'); document.getElementById('main-modal-card').classList.remove('notes-pinned'); notesPinned = false; document.getElementById('dual-notes-card').style.display = 'none'; editingEntornoId = null; currentTimerForMenu = null; editingNewBoxContext = null; currentBoxForContents = null; ['work','marker','block','day','daystats','taskcreate','metrics','general','goal','addtimer','notes','timecalc','history','timermenu','newbox','boxcontents','focus'].forEach(id => { const el = document.getElementById('modal-content-' + id); if (el) el.style.display = 'none'; }); activeMainPanelId = null; if (minimizedWindows.has('main-modal')) { minimizedWindows.delete('main-modal'); renderMinimizedBar(); persistMinimized(); } updateBodyOverflow(); updateTimersDisplayValues(); }
+function closeModal(e) { if (notesPinned && activeMainPanelId === 'modal-content-notes') return; if (e && e.target.id !== 'modal-overlay') return; flushNotesSave(); if (activeMainPanelId) saveModalState(document.getElementById('main-modal-card'), getMainPanelStateKey()); try { saveModalState(document.getElementById('dual-notes-card'), 'wkModalState-dual-notes'); } catch(_) {} document.getElementById('modal-overlay').classList.remove('active'); document.getElementById('modal-overlay').classList.remove('dual-mode-active'); document.getElementById('main-modal-card').classList.remove('wide'); document.getElementById('main-modal-card').classList.remove('notes-active'); document.getElementById('main-modal-card').classList.remove('notes-pinned'); notesPinned = false; document.getElementById('dual-notes-card').style.display = 'none'; editingEntornoId = null; currentTimerForMenu = null; editingNewBoxContext = null; currentBoxForContents = null; ['work','marker','block','day','daystats','taskcreate','metrics','general','goal','addtimer','notes','timecalc','history','timermenu','newbox','boxcontents','focus','ai']
 function setCalcMode(mode) { calcMode = mode; const bI = document.getElementById('calc-mode-btn-interval'); const bA = document.getElementById('calc-mode-btn-add'); if (bI) bI.classList.toggle('active', mode === 'interval'); if (bA) bA.classList.toggle('active', mode === 'add'); const fI = document.getElementById('calc-interval-fields'); const fA = document.getElementById('calc-add-fields'); if (fI) fI.style.display = mode === 'interval' ? 'block' : 'none'; if (fA) fA.style.display = mode === 'add' ? 'block' : 'none'; if (mode === 'interval') calculateInterval(); else calculateAdd(); }
 function openTimeCalcModal() { document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none'); document.getElementById('modal-content-timecalc').style.display = 'block'; switchPanelState('modal-content-timecalc'); const n = new Date(); const sH = String(n.getHours()).padStart(2, '0') + ':00'; const eH = String((n.getHours() + 1) % 24).padStart(2, '0') + ':00'; document.getElementById('inp-calc-start').value = sH; document.getElementById('inp-calc-end').value = eH; document.getElementById('inp-add-base').value = String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'); document.getElementById('inp-add-h').value = ''; document.getElementById('inp-add-m').value = ''; setCalcMode('interval'); openModal(); document.getElementById('inp-calc-start').focus(); }
 function calculateInterval() { const sV = document.getElementById('inp-calc-start').value; const eV = document.getElementById('inp-calc-end').value; const rE = document.getElementById('calc-result'); if (!rE) return; if (!sV || !eV) { rE.innerHTML = '<span style="color:var(--muted);font-size:0.82rem;">Ingresa ambas horas</span>'; return; } const [sh, sm] = sV.split(':').map(Number); const [eh, em] = eV.split(':').map(Number); let sS = sh * 3600 + sm * 60; let eS = eh * 3600 + em * 60; let d = eS - sS; let cr = false; if (d < 0) { d += 24 * 3600; cr = true; } if (d === 0) { rE.innerHTML = '<span style="color:var(--muted);font-size:0.82rem;">Misma hora</span>'; return; } const h = Math.floor(d / 3600), m = Math.floor((d % 3600) / 60), s = d % 60; const p = []; if (h > 0) p.push(`${h}h`); if (m > 0) p.push(`${m}m`); if (s > 0) p.push(`${s}s`); rE.innerHTML = `<div style="font-size:2rem;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;">${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}</div><div style="font-size:0.82rem;color:var(--subtext);margin-top:6px;font-weight:500;">${p.join(' ')}</div>${cr ? `<div style="font-size:0.72rem;color:var(--work);margin-top:8px;font-weight:600;">Cruza medianoche</div>` : ''}<div style="font-size:0.68rem;color:var(--muted);margin-top:6px;">Total: ${Math.floor(d/60)} min</div>`; }
@@ -3111,6 +3134,227 @@ if (document.getElementById('hidden-bar-pills')) renderHiddenBarColumns();
         }
     }, true);
 })();
+</script>
+<script type="module">
+import * as webllm from "https://esm.run/@mlc-ai/web-llm";
+
+let aiEngine = null;
+let loadedModelId = null;
+let isAiBusy = false;
+
+const COLOR_PALETTE = {
+  rojo: '#b86570', roja: '#b86570',
+  rosa: '#d9778b', rosado: '#d9778b', fucsia: '#d9778b',
+  verde: '#2c8a75', esmeralda: '#2c8a75',
+  azul: '#4d85b5', celeste: '#38bdf8', cian: '#38bdf8',
+  turquesa: '#3b918b',
+  morado: '#8670a6', morada: '#8670a6', lila: '#8670a6', violeta: '#8670a6', lavanda: '#8670a6',
+  amarillo: '#b8964a', amarilla: '#b8964a', ocre: '#b8964a',
+  dorado: '#c9a76b', dorada: '#c9a76b', oro: '#c9a76b',
+  naranja: '#c47a45', coral: '#c47a45',
+  gris: '#7f8c8b',
+  blanco: '#dce3e1', blanca: '#dce3e1'
+};
+
+window.openAiModal = function() {
+  document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none');
+  document.getElementById('modal-content-ai').style.display = 'block';
+  document.getElementById('ai-result-feedback').style.display = 'none';
+  switchPanelState('modal-content-ai');
+  openModal();
+  setTimeout(() => document.getElementById('inp-ai-prompt')?.focus(), 80);
+};
+
+async function ensureAiEngine() {
+  const selectedModel = document.getElementById('ai-model-select').value;
+  if (aiEngine && loadedModelId === selectedModel) return aiEngine;
+
+  if (!navigator.gpu) {
+    throw new Error("Este navegador/dispositivo no tiene WebGPU activo.");
+  }
+
+  const statusText = document.getElementById('ai-status-text');
+  const progWrap = document.getElementById('ai-progress-wrap');
+  const progFill = document.getElementById('ai-progress-fill');
+  progWrap.style.display = 'block';
+
+  aiEngine = await webllm.CreateMLCEngine(selectedModel, {
+    initProgressCallback: (report) => {
+      statusText.textContent = report.text;
+      if (typeof report.progress === 'number') {
+        progFill.style.width = Math.round(report.progress * 100) + '%';
+      }
+    }
+  });
+
+  loadedModelId = selectedModel;
+  statusText.textContent = "Modelo cargado en memoria local.";
+  setTimeout(() => { progWrap.style.display = 'none'; }, 800);
+  return aiEngine;
+}
+
+function addMinutesToHHMM(hhmm, mins) {
+  if (!hhmm || !mins || mins <= 0) return null;
+  const [h, m] = hhmm.split(':').map(Number);
+  const total = (((h * 60 + m + mins) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function resolveAiColor(rawColor, tipo, originalPrompt = '') {
+  const defaultColor = tipo === 'entorno' ? '#c9a76b' : '#4d85b5';
+
+  if (typeof rawColor === 'string') {
+    const clean = rawColor.trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/i.test(clean)) return clean;
+    for (const [name, hex] of Object.entries(COLOR_PALETTE)) {
+      if (clean.includes(name)) return hex;
+    }
+  }
+
+  const text = originalPrompt.toLowerCase();
+  for (const [name, hex] of Object.entries(COLOR_PALETTE)) {
+    const regex = new RegExp(`\\b${name}\\b`, 'i');
+    if (regex.test(text)) return hex;
+  }
+
+  return defaultColor;
+}
+
+function applyParsedSchedule(data, userText) {
+  const now = new Date();
+  const baseDateStr = (data.fecha && /^\d{4}-\d{2}-\d{2}$/.test(data.fecha))
+    ? data.fecha
+    : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
+  const mI = month1 - 1;
+  const wInfo = getWeekForDay(year, mI, dayNum);
+  if (!wInfo) throw new Error("Fecha fuera de rango válido.");
+
+  ensureYearTracked(year);
+
+  const titulo = (data.titulo || (data.tipo === 'entorno' ? 'Entorno' : 'Acción')).trim();
+  const horaInicio = (data.horaInicio && /^\d{2}:\d{2}$/.test(data.horaInicio)) ? data.horaInicio : null;
+  let horaFin = (data.horaFin && /^\d{2}:\d{2}$/.test(data.horaFin)) ? data.horaFin : null;
+
+  if (horaInicio && !horaFin && Number(data.duracionMinutos) > 0) {
+    horaFin = addMinutesToHHMM(horaInicio, Number(data.duracionMinutos));
+  }
+
+  const color = resolveAiColor(data.color, data.tipo, userText);
+
+  if (data.tipo === 'entorno') {
+    const q = Math.floor(mI / 3);
+    const localM = mI % 3;
+    const alcance = data.alcance || 'dia';
+
+    const targetMonths = alcance === 'trimestre' ? [0, 1, 2] : [localM];
+    const targetWeeks = (alcance === 'mes' || alcance === 'trimestre') ? [0, 1, 2, 3, 4, 5] : [wInfo.localW];
+    const targetDays = (Array.isArray(data.diasSemana) && data.diasSemana.length > 0)
+      ? data.diasSemana.map(Number).filter(d => d >= 0 && d <= 6)
+      : [wInfo.dayIdx];
+
+    entornosData.push({
+      id: Date.now(),
+      text: titulo,
+      color,
+      hour: horaInicio,
+      hourEnd: horaFin,
+      year,
+      q,
+      months: targetMonths,
+      weeks: targetWeeks,
+      days: targetDays
+    });
+    safeSetItem('wkEntornos', JSON.stringify(entornosData));
+  } else {
+    const wN = mI * 10 + wInfo.localW;
+    const tK = `${year}-${wN}`;
+    if (!tasksData[tK]) tasksData[tK] = [];
+    tasksData[tK].push({
+      id: Date.now(),
+      text: titulo,
+      done: false,
+      day: wInfo.dayIdx,
+      hour: horaInicio,
+      hourEnd: horaFin,
+      color
+    });
+    safeSetItem('wkTasks', JSON.stringify(tasksData));
+  }
+
+  renderDayTaskMarks();
+  renderActiveWindow();
+  drawCalendar();
+
+  const rango = horaInicio ? (horaFin ? `${horaInicio} - ${horaFin}` : horaInicio) : 'Todo el día';
+  return `${data.tipo === 'entorno' ? 'Entorno' : 'Acción'} "${titulo}" creado para ${baseDateStr} (${rango}).`;
+}
+
+window.runLocalAiCommand = async function() {
+  if (isAiBusy) return;
+  const promptInput = document.getElementById('inp-ai-prompt');
+  const userText = promptInput.value.trim();
+  if (!userText) return;
+
+  const btn = document.getElementById('btn-ai-run');
+  const feedback = document.getElementById('ai-result-feedback');
+  isAiBusy = true;
+  btn.disabled = true;
+  btn.textContent = "Procesando...";
+  feedback.style.display = 'none';
+
+  try {
+    const engine = await ensureAiEngine();
+    const now = new Date();
+    const dias = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    const hoyISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const horaActual = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+    const systemPrompt = `Eres un extractor de calendario. Hoy es ${dias[now.getDay()]} ${hoyISO}, hora actual ${horaActual}.
+Convierte la orden del usuario exclusivamente en un objeto JSON válido con esta estructura:
+{
+  "tipo": "entorno" o "accion",
+  "titulo": "nombre corto de la actividad",
+  "fecha": "YYYY-MM-DD",
+  "horaInicio": "HH:MM" en formato 24h o null,
+  "duracionMinutos": número entero o null,
+  "horaFin": "HH:MM" en formato 24h o null,
+  "color": "#RRGGBB" o null,
+  "alcance": "dia" (solo esa fecha), "mes" (repetir todo el mes) o "trimestre",
+  "diasSemana": [] (0=Lunes .. 6=Domingo, solo si pide varios días de la semana)
+}
+Reglas:
+- Si dice "entorno", usa tipo="entorno". Si dice "acción", "tarea" o no especifica, usa tipo="accion".
+- Si pide un color de cualquier forma ("en rojo", "color verde", "píntalo de azul", "con color morado", "resáltalo de amarillo"), pon su código hexadecimal en "color". Si no menciona color, pon null.
+- "3 de la tarde" = "15:00". "dos horas" = duracionMinutos: 120.
+- Responde SOLO con el JSON, sin texto adicional.`;
+
+    const reply = await engine.chat.completions.create({
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userText }
+      ],
+      temperature: 0.1,
+      response_format: { type: "json_object" }
+    });
+
+    const raw = reply.choices[0].message.content;
+    const parsed = JSON.parse(raw);
+    const summary = applyParsedSchedule(parsed, userText);
+
+    feedback.textContent = summary;
+    feedback.style.display = 'block';
+    promptInput.value = '';
+  } catch (err) {
+    feedback.textContent = "Error: " + (err.message || err);
+    feedback.style.display = 'block';
+  } finally {
+    isAiBusy = false;
+    btn.disabled = false;
+    btn.textContent = "Crear";
+  }
+};
 </script>
  </body>
 </html>

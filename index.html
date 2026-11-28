@@ -3149,12 +3149,83 @@ function resolveAiColor(rawColor, tipo, originalPrompt = '') {
   return defaultColor;
 }
 
+function normalizeAiDate(rawDate, now) {
+  if (typeof rawDate === 'string') {
+    const m = rawDate.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) {
+      return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    }
+  }
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function normalizeAiTime(rawTime) {
+  if (typeof rawTime !== 'string') return null;
+  const m = rawTime.trim().toLowerCase().match(/^(\d{1,2}):(\d{1,2})(?::\d{1,2})?\s*(am|pm|a\.m\.|p\.m\.)?$/);
+  if (!m) return null;
+  let h = parseInt(m[1], 10);
+  const min = parseInt(m[2], 10);
+  const mer = m[3] || '';
+  if (mer.startsWith('p') && h < 12) h += 12;
+  if (mer.startsWith('a') && h === 12) h = 0;
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
+function parseSpanishWordNumber(token) {
+  const map = {
+    un: 1, una: 1, uno: 1,
+    dos: 2, tres: 3, cuatro: 4, cinco: 5,
+    seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
+    once: 11, doce: 12, quince: 15, veinte: 20, treinta: 30, cuarenta: 40, cuarenta_y_cinco: 45
+  };
+  const clean = String(token || '').trim().toLowerCase().replace(/\s+/g, '_');
+  if (map[clean] !== undefined) return map[clean];
+  const n = parseFloat(clean.replace(',', '.'));
+  return isNaN(n) ? 0 : n;
+}
+
+function extractFallbackFromPrompt(userText, now) {
+  const text = (userText || '').toLowerCase();
+  const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  let startHHMM = null;
+  let durationMins = 0;
+
+  if (/\b(a partir de ahora|desde ahora|ahora mismo|en este momento|ahora|ya)\b/.test(text)) {
+    startHHMM = nowHHMM;
+  } else {
+    const inMatch = text.match(/\ben\s+(\d+|un|una|dos|tres|cuatro|cinco|media)\s*(horas?|h|minutos?|mins?|m)\b/);
+    if (inMatch) {
+      const qty = inMatch[1] === 'media' ? 0.5 : parseSpanishWordNumber(inMatch[1]);
+      const addMins = inMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
+      if (addMins > 0) startHHMM = addMinutesToHHMM(nowHHMM, addMins);
+    }
+  }
+
+  if (/\bhora y media\b/.test(text)) {
+    durationMins = 90;
+  } else if (/\bmedia hora\b/.test(text)) {
+    durationMins = 30;
+  } else {
+    const durMatch = text.match(/\b(?:de|por|durante)\s+(\d+(?:[.,]\d+)?|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince|veinte|treinta|cuarenta y cinco)\s*(horas?|h|minutos?|mins?)\b/);
+    if (durMatch) {
+      const qty = parseSpanishWordNumber(durMatch[1]);
+      durationMins = durMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
+    }
+  }
+
+  return { startHHMM, durationMins };
+}
+
 function applyParsedSchedule(data, userText) {
   const now = new Date();
-  const baseDateStr = (data.fecha && /^\d{4}-\d{2}-\d{2}$/.test(data.fecha))
-    ? data.fecha
-    : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const fallback = extractFallbackFromPrompt(userText, now);
 
+  const mentionsNowOrToday = /\b(hoy|ahora|a partir de ahora|desde ahora|en este momento|ya)\b/i.test(userText)
+    && !/\bmañana\b/i.test(userText);
+
+  const baseDateStr = mentionsNowOrToday ? todayISO : normalizeAiDate(data.fecha, now);
   const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
   const mI = month1 - 1;
 
@@ -3163,26 +3234,38 @@ function applyParsedSchedule(data, userText) {
 
   ensureYearTracked(year);
 
-  const titulo = (data.titulo || (data.tipo === 'entorno' ? 'Entorno' : 'Acción')).trim();
-  const horaInicio = (data.horaInicio && /^\d{2}:\d{2}$/.test(data.horaInicio)) ? data.horaInicio : null;
-  let horaFin = (data.horaFin && /^\d{2}:\d{2}$/.test(data.horaFin)) ? data.horaFin : null;
+  const tipo = String(data.tipo || '').toLowerCase().includes('entorno') ? 'entorno' : 'accion';
+  const titulo = (data.titulo || (tipo === 'entorno' ? 'Entorno' : 'Acción')).trim();
 
-  if (horaInicio && !horaFin && Number(data.duracionMinutos) > 0) {
-    horaFin = addMinutesToHHMM(horaInicio, Number(data.duracionMinutos));
+  let horaInicio = normalizeAiTime(data.horaInicio);
+  if (!horaInicio || fallback.startHHMM) {
+    horaInicio = fallback.startHHMM || horaInicio;
   }
 
-  const color = resolveAiColor(data.color, data.tipo, userText);
+  let horaFin = normalizeAiTime(data.horaFin);
+  const duracion = Number(data.duracionMinutos) > 0 ? Number(data.duracionMinutos) : fallback.durationMins;
 
-  if (data.tipo === 'entorno') {
+  if (horaInicio && (!horaFin || fallback.startHHMM) && duracion > 0) {
+    horaFin = addMinutesToHHMM(horaInicio, duracion);
+  }
+
+  const color = resolveAiColor(data.color, tipo, userText);
+
+  if (tipo === 'entorno') {
     const q = Math.floor(mI / 3);
     const localM = mI % 3;
-    const alcance = data.alcance || 'dia';
 
+    const weekdayMatches = userText.match(/\b(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b/gi) || [];
+    const hasMultiDayIntent = /\b(todos los|todas las|toda la|todo el|cada|semanal|mensual|trimestre|entre semana|fines de semana|varios d[ií]as|diario|diariamente)\b/i.test(userText)
+      || weekdayMatches.length > 1;
+
+    const alcance = hasMultiDayIntent ? (data.alcance || 'mes') : 'dia';
     const targetMonths = alcance === 'trimestre' ? [0, 1, 2] : [localM];
     const targetWeeks = (alcance === 'mes' || alcance === 'trimestre') ? [0, 1, 2, 3, 4, 5] : [wInfo.localW];
-    const targetDays = (Array.isArray(data.diasSemana) && data.diasSemana.length > 0)
-      ? data.diasSemana.map(Number).filter(d => d >= 0 && d <= 6)
-      : [wInfo.dayIdx];
+    const validDays = Array.isArray(data.diasSemana)
+      ? data.diasSemana.map(Number).filter(d => !isNaN(d) && d >= 0 && d <= 6)
+      : [];
+    const targetDays = (hasMultiDayIntent && validDays.length > 0) ? validDays : [wInfo.dayIdx];
 
     entornosData.push({
       id: Date.now(),
@@ -3213,12 +3296,13 @@ function applyParsedSchedule(data, userText) {
     safeSetItem('wkTasks', JSON.stringify(tasksData));
   }
 
+  lastDayMarksSig = '';
   renderDayTaskMarks();
   renderActiveWindow();
   drawCalendar();
 
   const rango = horaInicio ? (horaFin ? `${horaInicio} - ${horaFin}` : horaInicio) : 'Todo el día';
-  return `${data.tipo === 'entorno' ? 'Entorno' : 'Acción'} "${titulo}" creado para ${baseDateStr} (${rango}).`;
+  return `${tipo === 'entorno' ? 'Entorno' : 'Acción'} "${titulo}" creado para ${baseDateStr} (${rango}).`;
 }
 
 async function runLocalAiCommand() {
@@ -3241,24 +3325,25 @@ async function runLocalAiCommand() {
     const hoyISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const horaActual = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-    const systemPrompt = `Eres un extractor de calendario. Hoy es ${dias[now.getDay()]} ${hoyISO}, hora actual ${horaActual}.
-Convierte la orden del usuario exclusivamente en un objeto JSON válido con esta estructura:
+  const systemPrompt = `Eres un extractor de calendario. Hoy es ${dias[now.getDay()]} ${hoyISO}, hora actual ${horaActual}.
+Convierte la orden del usuario exclusivamente en un objeto JSON válido:
 {
   "tipo": "entorno" o "accion",
-  "titulo": "nombre corto de la actividad",
+  "titulo": "nombre corto sin colores ni horas",
   "fecha": "YYYY-MM-DD",
-  "horaInicio": "HH:MM" en formato 24h o null,
+  "horaInicio": "HH:MM" en 24h o null,
   "duracionMinutos": número entero o null,
-  "horaFin": "HH:MM" en formato 24h o null,
+  "horaFin": "HH:MM" en 24h o null,
   "color": "#RRGGBB" o null,
-  "alcance": "dia" (solo esa fecha), "mes" (repetir todo el mes) o "trimestre",
-  "diasSemana": [] (0=Lunes .. 6=Domingo, solo si pide varios días de la semana)
+  "alcance": "dia",
+  "diasSemana": []
 }
-Reglas:
-- Si dice "entorno", usa tipo="entorno". Si dice "acción", "tarea" o no especifica, usa tipo="accion".
-- Si pide un color de cualquier forma ("en rojo", "color verde", "píntalo de azul", "con color morado", "resáltalo de amarillo"), pon su código hexadecimal en "color". Si no menciona color, pon null.
-- "3 de la tarde" = "15:00". "dos horas" = duracionMinutos: 120.
-- Responde SOLO con el JSON, sin texto adicional.`;
+Reglas estrictas:
+1. Si dice "entorno", tipo="entorno". Si no, tipo="accion".
+2. Si dice "a partir de ahora" o "desde ahora", pon "fecha": "${hoyISO}" y "horaInicio": "${horaActual}".
+3. Si NO pide repetir en varios días o todo el mes/trimestre, pon SIEMPRE "alcance": "dia" y "diasSemana": [].
+4. "de dos horas" = "duracionMinutos": 120. "3 de la tarde" = "15:00".
+5. Responde SOLO con el JSON.`;
 
  const reply = await engine.chat.completions.create({
       messages: [

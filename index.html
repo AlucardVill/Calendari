@@ -3135,9 +3135,7 @@ if (document.getElementById('hidden-bar-pills')) renderHiddenBarColumns();
     }, true);
 })();
 </script>
-<script type="module">
-import * as webllm from "https://esm.run/@mlc-ai/web-llm";
-
+<script>
 let aiEngine = null;
 let loadedModelId = null;
 let isAiBusy = false;
@@ -3156,27 +3154,43 @@ const COLOR_PALETTE = {
   blanco: '#dce3e1', blanca: '#dce3e1'
 };
 
-window.openAiModal = function() {
-  document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none');
-  document.getElementById('modal-content-ai').style.display = 'block';
-  document.getElementById('ai-result-feedback').style.display = 'none';
-  switchPanelState('modal-content-ai');
-  openModal();
+function openAiModal() {
+  document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => {
+    el.style.display = 'none';
+  });
+  const aiPanel = document.getElementById('modal-content-ai');
+  if (aiPanel) aiPanel.style.display = 'block';
+
+  const feedback = document.getElementById('ai-result-feedback');
+  if (feedback) feedback.style.display = 'none';
+
+  if (typeof switchPanelState === 'function') {
+    switchPanelState('modal-content-ai');
+  }
+  if (typeof openModal === 'function') {
+    openModal();
+  } else {
+    const overlay = document.getElementById('main-modal-card')?.parentElement;
+    if (overlay) overlay.style.display = 'flex';
+  }
   setTimeout(() => document.getElementById('inp-ai-prompt')?.focus(), 80);
-};
+}
 
 async function ensureAiEngine() {
   const selectedModel = document.getElementById('ai-model-select').value;
   if (aiEngine && loadedModelId === selectedModel) return aiEngine;
 
   if (!navigator.gpu) {
-    throw new Error("Este navegador/dispositivo no tiene WebGPU activo.");
+    throw new Error("Este navegador o dispositivo no tiene WebGPU activo.");
   }
 
   const statusText = document.getElementById('ai-status-text');
   const progWrap = document.getElementById('ai-progress-wrap');
   const progFill = document.getElementById('ai-progress-fill');
   progWrap.style.display = 'block';
+  statusText.textContent = "Cargando motor WebLLM...";
+
+  const webllm = await import("https://esm.run/@mlc-ai/web-llm");
 
   aiEngine = await webllm.CreateMLCEngine(selectedModel, {
     initProgressCallback: (report) => {
@@ -3220,6 +3234,14 @@ function resolveAiColor(rawColor, tipo, originalPrompt = '') {
   return defaultColor;
 }
 
+function saveStorageSafe(key, val) {
+  if (typeof safeSetItem === 'function') {
+    safeSetItem(key, val);
+  } else {
+    localStorage.setItem(key, val);
+  }
+}
+
 function applyParsedSchedule(data, userText) {
   const now = new Date();
   const baseDateStr = (data.fecha && /^\d{4}-\d{2}-\d{2}$/.test(data.fecha))
@@ -3228,10 +3250,17 @@ function applyParsedSchedule(data, userText) {
 
   const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
   const mI = month1 - 1;
+
+  if (typeof getWeekForDay !== 'function') {
+    throw new Error("No se encontró getWeekForDay en el ámbito global.");
+  }
+
   const wInfo = getWeekForDay(year, mI, dayNum);
   if (!wInfo) throw new Error("Fecha fuera de rango válido.");
 
-  ensureYearTracked(year);
+  if (typeof ensureYearTracked === 'function') {
+    ensureYearTracked(year);
+  }
 
   const titulo = (data.titulo || (data.tipo === 'entorno' ? 'Entorno' : 'Acción')).trim();
   const horaInicio = (data.horaInicio && /^\d{2}:\d{2}$/.test(data.horaInicio)) ? data.horaInicio : null;
@@ -3266,7 +3295,7 @@ function applyParsedSchedule(data, userText) {
       weeks: targetWeeks,
       days: targetDays
     });
-    safeSetItem('wkEntornos', JSON.stringify(entornosData));
+    saveStorageSafe('wkEntornos', JSON.stringify(entornosData));
   } else {
     const wN = mI * 10 + wInfo.localW;
     const tK = `${year}-${wN}`;
@@ -3280,18 +3309,18 @@ function applyParsedSchedule(data, userText) {
       hourEnd: horaFin,
       color
     });
-    safeSetItem('wkTasks', JSON.stringify(tasksData));
+    saveStorageSafe('wkTasks', JSON.stringify(tasksData));
   }
 
-  renderDayTaskMarks();
-  renderActiveWindow();
-  drawCalendar();
+  if (typeof renderDayTaskMarks === 'function') renderDayTaskMarks();
+  if (typeof renderActiveWindow === 'function') renderActiveWindow();
+  if (typeof drawCalendar === 'function') drawCalendar();
 
   const rango = horaInicio ? (horaFin ? `${horaInicio} - ${horaFin}` : horaInicio) : 'Todo el día';
   return `${data.tipo === 'entorno' ? 'Entorno' : 'Acción'} "${titulo}" creado para ${baseDateStr} (${rango}).`;
 }
 
-window.runLocalAiCommand = async function() {
+async function runLocalAiCommand() {
   if (isAiBusy) return;
   const promptInput = document.getElementById('inp-ai-prompt');
   const userText = promptInput.value.trim();
@@ -3354,7 +3383,7 @@ Reglas:
     btn.disabled = false;
     btn.textContent = "Crear";
   }
-};
+}
 </script>
  </body>
 </html>

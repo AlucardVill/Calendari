@@ -3333,9 +3333,6 @@ function detectAiIntent(data, userText) {
   if (/\b(temporizador|temporizadores|timer|timers|cronometro)\b/.test(norm) || rawAction === 'temporizador') {
     return 'temporizador';
   }
-  if (/\b(divide|divideme|reparte|partir|bloques de)\b/.test(norm) || rawAction === 'dividir_dia') {
-    return 'dividir_dia';
-  }
   if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(norm) || rawAction === 'eliminar') {
     return 'eliminar';
   }
@@ -3344,6 +3341,10 @@ function detectAiIntent(data, userText) {
   }
   if (/\b(pasa|pasar|mueve|mover|reprograma|reprogramar|traslada|cambia)\b/.test(norm) || rawAction === 'mover') {
     return 'mover';
+  }
+  const hasMultipleCount = /\b(\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s+(?:entornos?|acciones?|tareas?|bloques?|sesiones?)\b/.test(norm);
+  if (/\b(divide|divideme|reparte|partir|bloques de|cada un[oa])\b/.test(norm) || hasMultipleCount || rawAction === 'dividir_dia') {
+    return 'dividir_dia';
   }
   return 'crear';
 }
@@ -3363,13 +3364,15 @@ function extractSubjectKeyword(userText, aiTitle) {
 }
 
 
-// 1. Dividir el día en bloques (ej. "divideme el dia en bloques de dos horas de entornos llamados tiempo libre")
+// 1. Dividir el día o crear N bloques consecutivos (ej. "crea tres entornos de dos horas cada uno a partir de ahora")
 function handleDivideDay(data, userText, now) {
   const todayISO = formatDateISO(now);
   const norm = normalizeSearchStr(userText);
+  const mentionsNowOrToday = /\b(hoy|ahora|a partir de ahora|desde ahora|en este momento|ya)\b/.test(norm) && !/\bmanana\b/.test(norm);
+
   const baseDateStr = /\bmanana\b/.test(norm)
     ? addDaysToISO(todayISO, 1)
-    : (/\bhoy\b/.test(norm) ? todayISO : normalizeAiDate(data.fecha, now));
+    : (mentionsNowOrToday ? todayISO : normalizeAiDate(data.fecha, now));
 
   const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
   const mI = month1 - 1;
@@ -3382,18 +3385,35 @@ function handleDivideDay(data, userText, now) {
     ? fallback.durationMins
     : (Number(data.duracionMinutos) > 0 ? Number(data.duracionMinutos) : 120);
 
-  let startMins = fallback.startHHMM ? hhmmToMinutes(fallback.startHHMM) : (data.horaInicio ? hhmmToMinutes(normalizeAiTime(data.horaInicio)) : 480); // 08:00 por defecto
-  let endMins = fallback.endHHMM ? hhmmToMinutes(fallback.endHHMM) : (data.horaFin ? hhmmToMinutes(normalizeAiTime(data.horaFin)) : 1320); // 22:00 por defecto
+  const countMatch = norm.match(/\b(\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s+(?:entornos?|acciones?|tareas?|bloques?|sesiones?)\b/);
+  const count = countMatch ? Math.max(1, Math.round(parseSpanishWordNumber(countMatch[1]))) : 0;
 
-  if (/\b(todo el dia|24 horas|completo)\b/.test(norm) && !fallback.startHHMM && !fallback.endHHMM) {
+  let startMins = fallback.startHHMM
+    ? hhmmToMinutes(fallback.startHHMM)
+    : (data.horaInicio ? hhmmToMinutes(normalizeAiTime(data.horaInicio)) : 480);
+
+  let endMins;
+  if (fallback.endHHMM) {
+    endMins = hhmmToMinutes(fallback.endHHMM);
+  } else if (count > 0) {
+    endMins = Math.min(1440, startMins + count * stepMins);
+  } else if (data.horaFin) {
+    endMins = hhmmToMinutes(normalizeAiTime(data.horaFin));
+  } else {
+    endMins = 1320;
+  }
+
+  if (/\b(todo el dia|24 horas|completo)\b/.test(norm) && !fallback.startHHMM && !fallback.endHHMM && count === 0) {
     startMins = 0;
     endMins = 1440;
   }
-  if (endMins <= startMins) endMins = Math.min(1440, startMins + stepMins * 4);
+  if (endMins <= startMins) endMins = Math.min(1440, startMins + stepMins * (count || 4));
 
   const tipo = /\bentornos?\b/.test(norm) || String(data.tipo || '').toLowerCase().includes('entorno') ? 'entorno' : 'accion';
-  const namedMatch = userText.match(/\bllamad[oa]s?\s+["']?([^"']+?)["']?(?:\s+(?:en|de|para|color)\b|$)/i);
-  const titulo = (namedMatch ? namedMatch[1] : (data.titulo || (tipo === 'entorno' ? 'Bloque' : 'Acción'))).trim();
+  const namedMatch = userText.match(/\bllamad[oa]s?\s+["']?([^"']+?)["']?(?:\s+(?:en|de|para|color|cada|a\s+partir)\b|$)/i);
+  const rawAiTitle = (data.titulo || '').trim();
+  const isGenericTitle = /^(entornos?|acciones?|tareas?|bloques?|sesiones?|dos|tres|cuatro|cinco)$/i.test(normalizeSearchStr(rawAiTitle));
+  const baseTitle = (namedMatch ? namedMatch[1] : (!isGenericTitle && rawAiTitle ? rawAiTitle : (tipo === 'entorno' ? 'Entorno' : 'Acción'))).trim();
   const color = resolveAiColor(data.color, tipo, userText);
 
   let created = 0;
@@ -3403,13 +3423,15 @@ function handleDivideDay(data, userText, now) {
   const tK = `${year}-${wN}`;
   if (tipo !== 'entorno' && !tasksData[tK]) tasksData[tK] = [];
 
-  for (let cur = startMins; cur + stepMins <= endMins; cur += stepMins) {
+  for (let cur = startMins; (count > 0 ? (cur < endMins && created < count) : (cur + stepMins <= endMins)); cur += stepMins) {
     const hIni = minutesToHHMM(cur);
-    const hFin = minutesToHHMM(cur + stepMins);
+    const hFin = minutesToHHMM(Math.min(1440, cur + stepMins));
+    const itemTitle = (count > 1 || !namedMatch) ? `${baseTitle} ${created + 1}` : baseTitle;
+
     if (tipo === 'entorno') {
       entornosData.push({
         id: Date.now() + created,
-        text: titulo,
+        text: itemTitle,
         color,
         hour: hIni,
         hourEnd: hFin,
@@ -3422,7 +3444,7 @@ function handleDivideDay(data, userText, now) {
     } else {
       tasksData[tK].push({
         id: Date.now() + created,
-        text: titulo,
+        text: itemTitle,
         done: false,
         day: wInfo.dayIdx,
         hour: hIni,
@@ -3439,7 +3461,7 @@ function handleDivideDay(data, userText, now) {
   else safeSetItem('wkTasks', JSON.stringify(tasksData));
 
   refreshCalendarAndBars();
-  return `Se crearon ${created} bloques de ${tipo} "${titulo}" para ${baseDateStr} (${minutesToHHMM(startMins)} - ${minutesToHHMM(endMins)}).`;
+  return `Se crearon ${created} bloques de ${tipo} "${baseTitle}" para ${baseDateStr} (${minutesToHHMM(startMins)} - ${minutesToHHMM(endMins)}).`;
 }
 
 // 2. Mover / reprogramar acciones o entornos existentes

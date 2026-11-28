@@ -3059,87 +3059,6 @@ if (document.getElementById('hidden-bar-pills')) renderHiddenBarColumns();
             if (shouldBlock('forward')) kill(e);
         }
     }, true);
-})();
-</script>  
-<script>
-(function() {
-    'use strict';
-    const NOTES_ID = 'notes-main-textarea';
-    const DEL_TYPES = ['deleteContentBackward','deleteContentForward','deleteContent','deleteWordBackward','deleteWordForward'];
-
-    let snap = null;
-
-    function getEl(){ return document.getElementById(NOTES_ID); }
-    function countLinks(html){
-        const d = document.createElement('div');
-        d.innerHTML = html;
-        return d.querySelectorAll('.wiki-link').length;
-    }
-
-    function takeSnap(){
-        const el = getEl(); if(!el) return;
-        const sel = window.getSelection();
-        if(!sel || !sel.rangeCount) return;
-        const r = sel.getRangeAt(0);
-        if(!el.contains(r.startContainer) && r.startContainer !== el) return;
-        snap = {
-            html: el.innerHTML,
-            sNode: r.startContainer, sOff: r.startOffset,
-            eNode: r.endContainer,   eOff: r.endOffset,
-            st: el.scrollTop, sl: el.scrollLeft
-        };
-    }
-
-    function restore(){
-        const el = getEl(); if(!el || !snap) return;
-        el.innerHTML = snap.html;
-        el.scrollTop = snap.st; el.scrollLeft = snap.sl;
-        try {
-            const sel = window.getSelection(); sel.removeAllRanges();
-            const r = document.createRange();
-            if (snap.sNode && snap.sNode.isConnected) {
-                r.setStart(snap.sNode, snap.sOff);
-                if (snap.eNode && snap.eNode.isConnected) r.setEnd(snap.eNode, snap.eOff);
-                else r.collapse(true);
-            } else {
-                r.selectNodeContents(el); r.collapse(false);
-            }
-            sel.addRange(r);
-        } catch(e) {}
-    }
-
-    // 1) Foto antes del borrado
-    document.addEventListener('keydown', function(e){
-        if (e.key === 'Backspace' || e.key === 'Delete') takeSnap();
-    }, true);
-
-    // 1b) Teclados móviles que no emiten keydown
-    document.addEventListener('beforeinput', function(e){
-        if (DEL_TYPES.indexOf(e.inputType || '') !== -1 && !snap) takeSnap();
-    }, true);
-
-    // 2) Verificar y restaurar si se perdió algún enlace
-    document.addEventListener('input', function(e){
-        if (!snap) return;
-        if (DEL_TYPES.indexOf(e.inputType || '') === -1) { snap = null; return; }
-        const el = getEl(); if (!el) { snap = null; return; }
-        if (el.querySelectorAll('.wiki-link').length < countLinks(snap.html)) restore();
-        snap = null;
-    }, true);
-
-    // 3) Limpiar snapshot huérfano (por si input no dispara)
-    document.addEventListener('keyup', function(e){
-        if (e.key === 'Backspace' || e.key === 'Delete') {
-            setTimeout(function(){ snap = null; }, 100);
-        }
-    }, true);
-})();
-</script>
-<script>
-let aiEngine = null;
-let loadedModelId = null;
-let isAiBusy = false;
-
 const COLOR_PALETTE = {
   rojo: '#b86570', roja: '#b86570',
   rosa: '#d9778b', rosado: '#d9778b', fucsia: '#d9778b',
@@ -3154,6 +3073,10 @@ const COLOR_PALETTE = {
   blanco: '#dce3e1', blanca: '#dce3e1'
 };
 
+let aiEngine = null;
+let loadedModelId = null;
+let isAiBusy = false;
+
 function openAiModal() {
   document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => {
     el.style.display = 'none';
@@ -3164,15 +3087,7 @@ function openAiModal() {
   const feedback = document.getElementById('ai-result-feedback');
   if (feedback) feedback.style.display = 'none';
 
-  if (typeof switchPanelState === 'function') {
-    switchPanelState('modal-content-ai');
-  }
-  if (typeof openModal === 'function') {
-    openModal();
-  } else {
-    const overlay = document.getElementById('main-modal-card')?.parentElement;
-    if (overlay) overlay.style.display = 'flex';
-  }
+  if (typeof openModal === 'function') openModal();
   setTimeout(() => document.getElementById('inp-ai-prompt')?.focus(), 80);
 }
 
@@ -3234,14 +3149,6 @@ function resolveAiColor(rawColor, tipo, originalPrompt = '') {
   return defaultColor;
 }
 
-function saveStorageSafe(key, val) {
-  if (typeof safeSetItem === 'function') {
-    safeSetItem(key, val);
-  } else {
-    localStorage.setItem(key, val);
-  }
-}
-
 function applyParsedSchedule(data, userText) {
   const now = new Date();
   const baseDateStr = (data.fecha && /^\d{4}-\d{2}-\d{2}$/.test(data.fecha))
@@ -3251,16 +3158,10 @@ function applyParsedSchedule(data, userText) {
   const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
   const mI = month1 - 1;
 
-  if (typeof getWeekForDay !== 'function') {
-    throw new Error("No se encontró getWeekForDay en el ámbito global.");
-  }
-
   const wInfo = getWeekForDay(year, mI, dayNum);
   if (!wInfo) throw new Error("Fecha fuera de rango válido.");
 
-  if (typeof ensureYearTracked === 'function') {
-    ensureYearTracked(year);
-  }
+  ensureYearTracked(year);
 
   const titulo = (data.titulo || (data.tipo === 'entorno' ? 'Entorno' : 'Acción')).trim();
   const horaInicio = (data.horaInicio && /^\d{2}:\d{2}$/.test(data.horaInicio)) ? data.horaInicio : null;
@@ -3295,7 +3196,7 @@ function applyParsedSchedule(data, userText) {
       weeks: targetWeeks,
       days: targetDays
     });
-    saveStorageSafe('wkEntornos', JSON.stringify(entornosData));
+    safeSetItem('wkEntornos', JSON.stringify(entornosData));
   } else {
     const wN = mI * 10 + wInfo.localW;
     const tK = `${year}-${wN}`;
@@ -3309,12 +3210,12 @@ function applyParsedSchedule(data, userText) {
       hourEnd: horaFin,
       color
     });
-    saveStorageSafe('wkTasks', JSON.stringify(tasksData));
+    safeSetItem('wkTasks', JSON.stringify(tasksData));
   }
 
-  if (typeof renderDayTaskMarks === 'function') renderDayTaskMarks();
-  if (typeof renderActiveWindow === 'function') renderActiveWindow();
-  if (typeof drawCalendar === 'function') drawCalendar();
+  renderDayTaskMarks();
+  renderActiveWindow();
+  drawCalendar();
 
   const rango = horaInicio ? (horaFin ? `${horaInicio} - ${horaFin}` : horaInicio) : 'Todo el día';
   return `${data.tipo === 'entorno' ? 'Entorno' : 'Acción'} "${titulo}" creado para ${baseDateStr} (${rango}).`;
@@ -3384,6 +3285,10 @@ Reglas:
     btn.textContent = "Crear";
   }
 }
+
+window.openAiModal = openAiModal;
+window.runLocalAiCommand = runLocalAiCommand;
+})();
 </script>
  </body>
 </html>

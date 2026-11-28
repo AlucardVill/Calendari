@@ -3185,36 +3185,86 @@ function parseSpanishWordNumber(token) {
   return isNaN(n) ? 0 : n;
 }
 
+function parseSpanishClockParts(hourStr, minStr, meridiemStr) {
+  let h = parseInt(hourStr, 10);
+  const min = minStr ? parseInt(minStr, 10) : 0;
+  const mer = (meridiemStr || '').toLowerCase().replace(/\./g, '').trim();
+
+  if (isNaN(h) || isNaN(min) || min < 0 || min > 59) return null;
+
+  if (mer.includes('pm') || mer.includes('tarde') || mer.includes('noche')) {
+    if (mer.includes('noche') && h === 12) h = 0;
+    else if (h < 12) h += 12;
+  } else if (mer.includes('am') || mer.includes('mañana') || mer.includes('madrugada')) {
+    if (h === 12) h = 0;
+  }
+
+  if (h < 0 || h > 23) return null;
+  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+}
+
 function extractFallbackFromPrompt(userText, now) {
   const text = (userText || '').toLowerCase();
   const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   let startHHMM = null;
+  let endHHMM = null;
   let durationMins = 0;
 
-  if (/\b(a partir de ahora|desde ahora|ahora mismo|en este momento|ahora|ya)\b/.test(text)) {
-    startHHMM = nowHHMM;
-  } else {
-    const inMatch = text.match(/\ben\s+(\d+|un|una|dos|tres|cuatro|cinco|media)\s*(horas?|h|minutos?|mins?|m)\b/);
-    if (inMatch) {
-      const qty = inMatch[1] === 'media' ? 0.5 : parseSpanishWordNumber(inMatch[1]);
-      const addMins = inMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
-      if (addMins > 0) startHHMM = addMinutesToHHMM(nowHHMM, addMins);
+  // 1. Detectar rangos explícitos (ej: "de 5pm a 8pm", "de 5 a 8 de la tarde", "desde las 17:00 hasta las 20:00")
+  const rangeRegex = /(?:(?:de|desde)\s+)?(las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?\s*(?:a|hasta|-|–)\s*(las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?/i;
+  const rangeMatch = text.match(rangeRegex);
+
+  if (rangeMatch) {
+    const hasExplicitClockMarker = Boolean(
+      rangeMatch[1] || rangeMatch[3] || rangeMatch[4] ||
+      rangeMatch[5] || rangeMatch[7] || rangeMatch[8]
+    );
+    if (hasExplicitClockMarker) {
+      let mer1 = rangeMatch[4] || '';
+      const mer2 = rangeMatch[8] || '';
+      if (!mer1 && mer2) {
+        const h1Raw = parseInt(rangeMatch[2], 10);
+        const h2Raw = parseInt(rangeMatch[6], 10);
+        if (h1Raw <= h2Raw && h2Raw !== 12) mer1 = mer2;
+      }
+      startHHMM = parseSpanishClockParts(rangeMatch[2], rangeMatch[3], mer1);
+      endHHMM = parseSpanishClockParts(rangeMatch[6], rangeMatch[7], mer2);
     }
   }
 
-  if (/\bhora y media\b/.test(text)) {
-    durationMins = 90;
-  } else if (/\bmedia hora\b/.test(text)) {
-    durationMins = 30;
-  } else {
-    const durMatch = text.match(/\b(?:de|por|durante)\s+(\d+(?:[.,]\d+)?|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince|veinte|treinta|cuarenta y cinco)\s*(horas?|h|minutos?|mins?)\b/);
-    if (durMatch) {
-      const qty = parseSpanishWordNumber(durMatch[1]);
-      durationMins = durMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
+  // 2. Si no hubo rango, buscar hora puntual ("a las 5pm") o relativa ("a partir de ahora", "en 2 horas")
+  if (!startHHMM) {
+    const singleTimeMatch = text.match(/\ba\s+las?\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?/i);
+    if (singleTimeMatch) {
+      startHHMM = parseSpanishClockParts(singleTimeMatch[1], singleTimeMatch[2], singleTimeMatch[3]);
+    } else if (/\b(a partir de ahora|desde ahora|ahora mismo|en este momento|ahora|ya)\b/.test(text)) {
+      startHHMM = nowHHMM;
+    } else {
+      const inMatch = text.match(/\ben\s+(\d+|un|una|dos|tres|cuatro|cinco|media)\s*(horas?|h|minutos?|mins?|m)\b/);
+      if (inMatch) {
+        const qty = inMatch[1] === 'media' ? 0.5 : parseSpanishWordNumber(inMatch[1]);
+        const addMins = inMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
+        if (addMins > 0) startHHMM = addMinutesToHHMM(nowHHMM, addMins);
+      }
     }
   }
 
-  return { startHHMM, durationMins };
+  // 3. Extraer duración explícita si no se especificó hora de fin
+  if (!endHHMM) {
+    if (/\bhora y media\b/.test(text)) {
+      durationMins = 90;
+    } else if (/\bmedia hora\b/.test(text)) {
+      durationMins = 30;
+    } else {
+      const durMatch = text.match(/\b(?:de|por|durante)\s+(\d+(?:[.,]\d+)?|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince|veinte|treinta|cuarenta y cinco)\s*(horas?|h|minutos?|mins?)\b/);
+      if (durMatch) {
+        const qty = parseSpanishWordNumber(durMatch[1]);
+        durationMins = durMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
+      }
+    }
+  }
+
+  return { startHHMM, endHHMM, durationMins };
 }
 
 function applyParsedSchedule(data, userText) {
@@ -3237,15 +3287,14 @@ function applyParsedSchedule(data, userText) {
   const tipo = String(data.tipo || '').toLowerCase().includes('entorno') ? 'entorno' : 'accion';
   const titulo = (data.titulo || (tipo === 'entorno' ? 'Entorno' : 'Acción')).trim();
 
-  let horaInicio = normalizeAiTime(data.horaInicio);
-  if (!horaInicio || fallback.startHHMM) {
-    horaInicio = fallback.startHHMM || horaInicio;
-  }
+  const horaInicio = fallback.startHHMM || normalizeAiTime(data.horaInicio);
+  let horaFin = fallback.endHHMM || normalizeAiTime(data.horaFin);
 
-  let horaFin = normalizeAiTime(data.horaFin);
-  const duracion = Number(data.duracionMinutos) > 0 ? Number(data.duracionMinutos) : fallback.durationMins;
+  const duracion = fallback.durationMins > 0
+    ? fallback.durationMins
+    : (Number(data.duracionMinutos) > 0 ? Number(data.duracionMinutos) : 0);
 
-  if (horaInicio && (!horaFin || fallback.startHHMM) && duracion > 0) {
+  if (horaInicio && !horaFin && duracion > 0) {
     horaFin = addMinutesToHHMM(horaInicio, duracion);
   }
 

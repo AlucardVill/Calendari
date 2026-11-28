@@ -3260,17 +3260,21 @@ Reglas:
 - "3 de la tarde" = "15:00". "dos horas" = duracionMinutos: 120.
 - Responde SOLO con el JSON, sin texto adicional.`;
 
-    const reply = await engine.chat.completions.create({
+ const reply = await engine.chat.completions.create({
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userText }
       ],
-      temperature: 0.1,
-      response_format: { type: "json_object" }
+      temperature: 0.1
     });
 
-    const raw = reply.choices[0].message.content;
-    const parsed = JSON.parse(raw);
+    const raw = reply.choices[0].message.content || '';
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    if (start === -1 || end === -1 || end < start) {
+      throw new Error("Respuesta inválida del modelo. Intenta reformular la orden.");
+    }
+    const parsed = JSON.parse(raw.slice(start, end + 1));
     const summary = applyParsedSchedule(parsed, userText);
 
     feedback.textContent = summary;

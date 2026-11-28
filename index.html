@@ -1164,10 +1164,12 @@ body.focus-mode #focus-frame {
 <div id="modal-content-ai" style="display:none;">
   <div class="modal-header-flex">
     <h3 style="color:#c9a76b;">Asistente Local</h3>
-    <select id="ai-model-select" style="background:var(--input-bg);color:var(--text);border:1px solid var(--border-input);border-radius:8px;padding:4px 8px;font-size:0.68rem;outline:none;">
-      <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">1B · ~710 MB</option>
-      <option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC">1.5B · ~950 MB</option>
-      <option value="Qwen2.5-0.5B-Instruct-q4f16_1-MLC">0.5B · ~400 MB</option>
+ <select id="ai-model-select" style="background:var(--input-bg);color:var(--text);border:1px solid var(--border-input);border-radius:8px;padding:4px 8px;font-size:0.68rem;outline:none;">
+      <option value="Qwen2.5-3B-Instruct-q4f16_1-MLC" selected>Qwen 3B · ~2.1 GB (Recomendado)</option>
+      <option value="Llama-3.2-3B-Instruct-q4f16_1-MLC">Llama 3B · ~2.2 GB</option>
+      <option value="Qwen2.5-1.5B-Instruct-q4f16_1-MLC">Qwen 1.5B · ~950 MB</option>
+      <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Llama 1B · ~710 MB</option>
+      <option value="Qwen2.5-0.5B-Instruct-q4f16_1-MLC">Qwen 0.5B · ~400 MB</option>
     </select>
   </div>
   <div id="ai-status-box" style="margin-bottom:10px;padding:9px 11px;background:var(--item-bg);border:1px solid var(--border);border-radius:10px;font-size:0.72rem;color:var(--subtext);">

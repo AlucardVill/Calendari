@@ -3336,11 +3336,11 @@ function detectAiIntent(data, userText) {
   if (/\b(divide|divideme|reparte|partir|bloques de)\b/.test(norm) || rawAction === 'dividir_dia') {
     return 'dividir_dia';
   }
+  if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(norm) || rawAction === 'eliminar') {
+    return 'eliminar';
+  }
   if (/\b(marca|marcar|completa|completar|termina|finaliza|hecha|hecho|realizada|pendiente)\b/.test(norm) || rawAction === 'completar') {
     return 'completar';
-  }
-  if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar)\b/.test(norm) || rawAction === 'eliminar') {
-    return 'eliminar';
   }
   if (/\b(pasa|pasar|mueve|mover|reprograma|reprogramar|traslada|cambia)\b/.test(norm) || rawAction === 'mover') {
     return 'mover';
@@ -3349,17 +3349,19 @@ function detectAiIntent(data, userText) {
 }
 
 function extractSubjectKeyword(userText, aiTitle) {
-  if (aiTitle && aiTitle.trim() && !/^(accion|tarea|entorno|evento)$/i.test(normalizeSearchStr(aiTitle))) {
-    return normalizeSearchStr(aiTitle);
-  }
-  const cleaned = normalizeSearchStr(userText)
-    .replace(/\b(marca|marcar|como|hecha|hecho|completada|completado|elimina|eliminar|borra|borrar|quita|quitar|mueve|mover|pasa|pasar|reprograma|la|el|los|las|un|una|del|de|al|a|tarea|accion|acciones|entorno|entornos|sin completar|pendientes?|hoy|manana|este mes|semana)\b/g, ' ')
+  const stripGeneric = (txt) => normalizeSearchStr(txt)
+    .replace(/\b(marca|marcar|como|hecha|hecho|completada|completado|elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar|mueve|mover|pasa|pasar|reprograma|cualquier|cualesquiera|todo|todos|todas|ambos|ambas|la|el|los|las|un|una|unos|unas|del|de|al|a|en|por|con|o|y|dia|dias|tarea|tareas|accion|acciones|entorno|entornos|evento|eventos|actividad|actividades|sin completar|pendientes?|registrad[oa]s?|existentes?|hoy|manana|ayer|este|esta|estos|estas|mes|semana)\b/g, ' ')
     .replace(/\b\d{1,2}(:\d{2})?\s*(am|pm)?\b/g, ' ')
     .replace(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  return cleaned;
+
+  const cleanedTitle = aiTitle ? stripGeneric(aiTitle) : '';
+  if (cleanedTitle) return cleanedTitle;
+
+  return stripGeneric(userText);
 }
+
 
 // 1. Dividir el día en bloques (ej. "divideme el dia en bloques de dos horas de entornos llamados tiempo libre")
 function handleDivideDay(data, userText, now) {
@@ -3592,26 +3594,122 @@ function handleCompleteTask(data, userText, now) {
     : `Se marcaron ${updated} acciones como ${markAsDone ? 'completadas' : 'pendientes'}.`;
 }
 
-// 4. Eliminar acciones o entornos (incluyendo días específicos como "los viernes de este mes")
+// 4. Eliminar acciones y/o entornos (por fecha puntual, día de la semana o nombre)
 function handleDeleteSchedule(data, userText, now) {
   const norm = normalizeSearchStr(userText);
-  const isEntorno = /\bentornos?\b/.test(norm) || String(data.tipo || '').toLowerCase().includes('entorno');
   const keyword = extractSubjectKeyword(userText, data.titulo);
   const weekdays = extractWeekdaysFromText(userText);
   const targetThisMonth = /\b(este mes|mes actual)\b/.test(norm) || data.alcance === 'mes';
 
-  if (isEntorno) {
+  const mentionsTask = /\b(accion|acciones|tarea|tareas)\b/.test(norm);
+  const mentionsEntorno = /\b(entorno|entornos)\b/.test(norm);
+  const mentionsEverything = /\b(todo|todos|todas|cualquier|cualesquiera|ambos|ambas|actividades|eventos)\b/.test(norm);
+
+  let deleteTasks = mentionsTask || (!mentionsEntorno && (mentionsEverything || String(data.tipo || '').toLowerCase() !== 'entorno'));
+  let deleteEntornos = mentionsEntorno || (!mentionsTask && (mentionsEverything || String(data.tipo || '').toLowerCase() === 'entorno'));
+  if (mentionsTask && mentionsEntorno) {
+    deleteTasks = true;
+    deleteEntornos = true;
+  }
+
+  const todayISO = formatDateISO(now);
+  const hasExplicitDateInText = /\b(hoy|manana|ayer|\d{1,2}\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})\b/.test(norm);
+  let targetDateISO = null;
+  if (/\bhoy\b/.test(norm)) targetDateISO = todayISO;
+  else if (/\bmanana\b/.test(norm)) targetDateISO = addDaysToISO(todayISO, 1);
+  else if (/\bayer\b/.test(norm)) targetDateISO = addDaysToISO(todayISO, -1);
+  else if (hasExplicitDateInText && data.fecha) targetDateISO = normalizeAiDate(data.fecha, now);
+
+  let dateInfo = null;
+  if (targetDateISO) {
+    const [dY, dM1, dD] = targetDateISO.split('-').map(Number);
+    const dMI = dM1 - 1;
+    const dW = getWeekForDay(dY, dMI, dD);
+    if (dW) {
+      dateInfo = {
+        year: dY,
+        q: Math.floor(dMI / 3),
+        localM: dMI % 3,
+        localW: dW.localW,
+        dayIdx: dW.dayIdx,
+        taskKey: `${dY}-${dMI * 10 + dW.localW}`
+      };
+    }
+  }
+
+  let deletedTasks = 0;
+  let affectedEntornos = 0;
+
+  if (deleteTasks) {
+    for (const key of Object.keys(tasksData)) {
+      if (dateInfo && key !== dateInfo.taskKey) continue;
+      const before = tasksData[key].length;
+      tasksData[key] = tasksData[key].filter(t => {
+        if (dateInfo && t.day !== dateInfo.dayIdx) return true;
+        if (weekdays.length > 0 && !weekdays.includes(t.day)) return true;
+        if (keyword && !normalizeSearchStr(t.text).includes(keyword)) return true;
+        return false;
+      });
+      deletedTasks += (before - tasksData[key].length);
+    }
+    if (deletedTasks > 0) safeSetItem('wkTasks', JSON.stringify(tasksData));
+  }
+
+  if (deleteEntornos) {
     const targetYear = now.getFullYear();
     const targetQ = Math.floor(now.getMonth() / 3);
     const targetLocalM = now.getMonth() % 3;
     const nextEntornos = [];
-    let affected = 0;
+    let seq = 1;
 
     for (const e of entornosData) {
       const nameMatches = !keyword || normalizeSearchStr(e.text).includes(keyword);
-      const monthMatches = !targetThisMonth || (e.year === targetYear && e.q === targetQ && e.months.includes(targetLocalM));
+      if (!nameMatches) {
+        nextEntornos.push(e);
+        continue;
+      }
 
-      if (!nameMatches || !monthMatches) {
+      // Caso A: Eliminar de un día específico (ej. "del día de hoy")
+      if (dateInfo) {
+        const appliesToDate = e.year === dateInfo.year &&
+          e.q === dateInfo.q &&
+          e.months.includes(dateInfo.localM) &&
+          e.weeks.includes(dateInfo.localW) &&
+          e.days.includes(dateInfo.dayIdx);
+
+        if (!appliesToDate) {
+          nextEntornos.push(e);
+          continue;
+        }
+
+        affectedEntornos++;
+        // Si es recurrente en otros meses/semanas/días, conservar el resto intacto y quitar solo ese día
+        for (const m of e.months) {
+          if (m !== dateInfo.localM) {
+            nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [m] });
+          }
+        }
+        for (const w of e.weeks) {
+          if (w !== dateInfo.localW) {
+            nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [dateInfo.localM], weeks: [w] });
+          }
+        }
+        const remainingDays = e.days.filter(d => d !== dateInfo.dayIdx);
+        if (remainingDays.length > 0) {
+          nextEntornos.push({
+            ...e,
+            id: Date.now() + (seq++),
+            months: [dateInfo.localM],
+            weeks: [dateInfo.localW],
+            days: remainingDays
+          });
+        }
+        continue;
+      }
+
+      // Caso B: Eliminar por mes o días de la semana
+      const monthMatches = !targetThisMonth || (e.year === targetYear && e.q === targetQ && e.months.includes(targetLocalM));
+      if (!monthMatches) {
         nextEntornos.push(e);
         continue;
       }
@@ -3622,62 +3720,37 @@ function handleDeleteSchedule(data, userText, now) {
           nextEntornos.push(e);
           continue;
         }
-        affected++;
+        affectedEntornos++;
         const remainingDays = e.days.filter(d => !weekdays.includes(d));
 
         if (targetThisMonth && e.months.length > 1) {
-          // Conservar intactos los demás meses del trimestre
-          nextEntornos.push({
-            ...e,
-            months: e.months.filter(m => m !== targetLocalM)
-          });
+          nextEntornos.push({ ...e, months: e.months.filter(m => m !== targetLocalM) });
           if (remainingDays.length > 0) {
-            nextEntornos.push({
-              ...e,
-              id: Date.now() + affected,
-              months: [targetLocalM],
-              days: remainingDays
-            });
+            nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [targetLocalM], days: remainingDays });
           }
         } else if (remainingDays.length > 0) {
           nextEntornos.push({ ...e, days: remainingDays });
         }
       } else {
-        affected++;
+        affectedEntornos++;
       }
     }
 
-    if (affected === 0) return 'No encontré ningún entorno que coincida para eliminar.';
-    entornosData = nextEntornos;
-    safeSetItem('wkEntornos', JSON.stringify(entornosData));
-    refreshCalendarAndBars();
-    return `Se actualizó/eliminó el entorno (${affected} coincidencia(s)).`;
+    if (affectedEntornos > 0) {
+      entornosData = nextEntornos;
+      safeSetItem('wkEntornos', JSON.stringify(entornosData));
+    }
   }
 
-  // Eliminar acciones
-  let deletedTasks = 0;
-  const todayISO = formatDateISO(now);
-  const filterToday = /\bhoy\b/.test(norm);
-  const [tY, tM1, tD] = todayISO.split('-').map(Number);
-  const todayW = getWeekForDay(tY, tM1 - 1, tD);
-  const todayKey = todayW ? `${tY}-${(tM1 - 1) * 10 + todayW.localW}` : '';
-
-  for (const key of Object.keys(tasksData)) {
-    if (filterToday && key !== todayKey) continue;
-    const before = tasksData[key].length;
-    tasksData[key] = tasksData[key].filter(t => {
-      if (filterToday && todayW && t.day !== todayW.dayIdx) return true;
-      if (weekdays.length > 0 && !weekdays.includes(t.day)) return true;
-      if (keyword && !normalizeSearchStr(t.text).includes(keyword)) return true;
-      return false;
-    });
-    deletedTasks += (before - tasksData[key].length);
+  if (deletedTasks === 0 && affectedEntornos === 0) {
+    return 'No encontré acciones ni entornos que coincidan para eliminar.';
   }
 
-  if (deletedTasks === 0) return 'No encontré acciones que coincidan para eliminar.';
-  safeSetItem('wkTasks', JSON.stringify(tasksData));
   refreshCalendarAndBars();
-  return `Se eliminaron ${deletedTasks} acción(es).`;
+  const partes = [];
+  if (deletedTasks > 0) partes.push(`${deletedTasks} acción(es)`);
+  if (affectedEntornos > 0) partes.push(`${affectedEntornos} entorno(s)`);
+  return `Se eliminaron ${partes.join(' y ')}.`;
 }
 
 // 5. Control rápido de temporizadores

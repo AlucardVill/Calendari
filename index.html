@@ -3796,19 +3796,19 @@ function handleAddNote(data, userText, now) {
     content = data.contenidoNota.trim();
   }
   if (!content) {
-    const quoted = userText.match(/["“”'']([^"“”'']+)["“”'']/);
-    if (quoted) content = quoted[1].trim();
+    const quoted = userText.match(/"([^"]+)"|'([^']+)'/);
+    if (quoted) content = (quoted[1] || quoted[2]).trim();
   }
   if (!content) {
-    const afterColon = userText.split(/[:：]/).slice(1).join(':').trim();
+    const afterColon = userText.split(':').slice(1).join(':').trim();
     if (afterColon) content = afterColon;
   }
   if (!content) {
-    return 'No entendí qué texto debo añadir a la nota. Prueba: "añade una nota al 15 de diciembre: reunión con Juan".';
+    return 'No entendí qué texto debo añadir a la nota.';
   }
 
   const escaped = escapeHtml(content).replace(/\n/g, '<br>');
-  const block = `<div>${escaped}</div>`;
+  const block = '<div>' + escaped + '</div>';
 
   const existing = notesData[targetDateISO] || '';
   if (existing && existing.trim()) {
@@ -3828,8 +3828,8 @@ function handleAddNote(data, userText, now) {
 
   if (typeof refreshCalendarAndBars === 'function') refreshCalendarAndBars();
 
-  const preview = content.length > 60 ? content.slice(0, 60) + '…' : content;
-  return `Nota añadida al ${targetDateISO}: "${preview}"`;
+  const preview = content.length > 60 ? content.slice(0, 60) + '...' : content;
+  return 'Nota añadida al ' + targetDateISO + ': "' + preview + '"';
 }
 
 // 5. Control rápido de temporizadores
@@ -3967,32 +3967,32 @@ async function runLocalAiCommand() {
     const hoyISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const horaActual = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-const systemPrompt = `Eres el asistente de calendario y temporizadores. Hoy es ${dias[now.getDay()]} ${hoyISO}, hora actual ${horaActual}.
-Convierte la orden del usuario exclusivamente en un objeto JSON válido:
-{
-  "accionIA": "crear" | "dividir_dia" | "mover" | "completar" | "eliminar" | "temporizador" | "nota",
-  "tipo": "entorno" o "accion",
-  "titulo": "nombre limpio de la actividad o temporizador",
-  "fecha": "YYYY-MM-DD",
-  "fechaDestino": "YYYY-MM-DD" o null,
-  "horaInicio": "HH:MM" en 24h o null,
-  "horaFin": "HH:MM" en 24h o null,
-  "horaDestino": "HH:MM" en 24h o null,
-  "duracionMinutos": número entero o null,
-  "soloPendientes": false,
-  "color": "#RRGGBB" o null,
-  "alcance": "dia" | "mes" | "trimestre",
-  "diasSemana": [],
-  "contenidoNota": "texto literal que debe quedar escrito en la nota (solo si accionIA = nota)" o null
-}
-Reglas estrictas:
-1. Detecta la intención en "accionIA": crear, dividir_dia (bloques repetidos en un día), mover (reprogramar), completar (marcar hecha), eliminar (borrar), temporizador o nota.
-2. Si dice "entorno", tipo="entorno". Si no, tipo="accion". Para "nota", tipo="accion".
-3. Si dice "a partir de ahora", pon "fecha": "${hoyISO}" y "horaInicio": "${horaActual}".
-4. "de dos horas" = "duracionMinutos": 120. "3 de la tarde" = "15:00".
-5. Si el usuario pide AÑADIR/ESCRIBIR/APUNTAR una NOTA a un día, accionIA="nota", rellena "contenidoNota" con el texto exacto que debe quedar escrito (sin comillas, sin el verbo "añade/apunta/escribe"), y "fecha" con el día objetivo en YYYY-MM-DD. Si dice solo "15 de diciembre" sin año, usa ${now.getFullYear()} si ese día aún no ha pasado; si ya pasó, usa ${now.getFullYear() + 1}.
-6. En "contenidoNota" nunca incluyas el prefijo "añade", "escribe", "apunta"... solo el texto final que debe aparecer en la nota.
-Responde SOLO con el JSON.`;
+const systemPrompt = 'Eres el asistente de calendario y temporizadores. Hoy es ' + dias[now.getDay()] + ' ' + hoyISO + ', hora actual ' + horaActual + '.\n' +
+'Convierte la orden del usuario exclusivamente en un objeto JSON válido:\n' +
+'{\n' +
+'  "accionIA": "crear" | "dividir_dia" | "mover" | "completar" | "eliminar" | "temporizador" | "nota",\n' +
+'  "tipo": "entorno" o "accion",\n' +
+'  "titulo": "nombre limpio de la actividad o temporizador",\n' +
+'  "fecha": "YYYY-MM-DD",\n' +
+'  "fechaDestino": "YYYY-MM-DD" o null,\n' +
+'  "horaInicio": "HH:MM" en 24h o null,\n' +
+'  "horaFin": "HH:MM" en 24h o null,\n' +
+'  "horaDestino": "HH:MM" en 24h o null,\n' +
+'  "duracionMinutos": número entero o null,\n' +
+'  "soloPendientes": false,\n' +
+'  "color": "#RRGGBB" o null,\n' +
+'  "alcance": "dia" | "mes" | "trimestre",\n' +
+'  "diasSemana": [],\n' +
+'  "contenidoNota": "texto literal que debe quedar escrito en la nota (solo si accionIA = nota)" o null\n' +
+'}\n' +
+'Reglas estrictas:\n' +
+'1. Detecta la intención en "accionIA": crear, dividir_dia (bloques repetidos en un día), mover (reprogramar), completar (marcar hecha), eliminar (borrar), temporizador o nota.\n' +
+'2. Si dice "entorno", tipo="entorno". Si no, tipo="accion". Para "nota", tipo="accion".\n' +
+'3. Si dice "a partir de ahora", pon "fecha": "' + hoyISO + '" y "horaInicio": "' + horaActual + '".\n' +
+'4. "de dos horas" = "duracionMinutos": 120. "3 de la tarde" = "15:00".\n' +
+'5. Si el usuario pide AÑADIR/ESCRIBIR/APUNTAR una NOTA a un día, accionIA="nota", rellena "contenidoNota" con el texto exacto que debe quedar escrito, y "fecha" con el día objetivo en YYYY-MM-DD.\n' +
+'6. En "contenidoNota" nunca incluyas el prefijo "añade", "escribe", "apunta"... solo el texto final.\n' +
+'Responde SOLO con el JSON.';
 
  const reply = await engine.chat.completions.create({
       messages: [

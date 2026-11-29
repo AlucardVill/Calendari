@@ -4037,8 +4037,31 @@ function applyParsedSchedule(data, userText) {
 
   ensureYearTracked(year);
 
-  const tipo = String(data.tipo || '').toLowerCase().includes('entorno') ? 'entorno' : 'accion';
-  const titulo = (data.titulo || (tipo === 'entorno' ? 'Entorno' : 'Acción')).trim();
+ const tipo = String(data.tipo || '').toLowerCase().includes('entorno') ? 'entorno' : 'accion';
+let titulo = (data.titulo || '').trim();
+
+if (!titulo) {
+  // 1. Buscar si el usuario usó la palabra "llamado/llamada"
+  const namedMatch = userText.match(/\bllamad[oa]s?\s+["']?([^"']+?)["']?(?:\s+(?:en|de|para|color|cada|a\s+partir|hasta|desde)\b|$)/i);
+  if (namedMatch) {
+    titulo = namedMatch[1].trim();
+  } else {
+    // 2. Si no usó "llamado", limpiamos los verbos, horas y colores para adivinar el nombre
+    let tempTitle = userText;
+    tempTitle = tempTitle.replace(/\b(crea|crear|añade|anade|pon|ponme|una|un|accion|acción|entorno|tarea)\b/gi, ' ');
+    tempTitle = tempTitle.replace(/\b(desde|ahora|hasta|a|las|en|para|mañana|hoy|pasado|color|de|del)\b/gi, ' ');
+    
+    // Limpiar nombres de colores
+    Object.keys(COLOR_PALETTE).forEach(c => { tempTitle = tempTitle.replace(new RegExp('\\b' + c + '\\b', 'gi'), ' '); });
+    // Limpiar horas y números
+    tempTitle = tempTitle.replace(/\b\d{1,2}(:\d{2})?\s*(am|pm|h)?\b/gi, ' ');
+    
+    tempTitle = tempTitle.replace(/\s+/g, ' ').trim();
+    
+    // Si queda un nombre lógico, lo usamos. Si no, el genérico.
+    titulo = tempTitle.length > 2 ? tempTitle : (tipo === 'entorno' ? 'Entorno' : 'Acción');
+  }
+}
 
   const horaInicio = fallback.startHHMM || normalizeAiTime(data.horaInicio);
   let horaFin = fallback.endHHMM || normalizeAiTime(data.horaFin);

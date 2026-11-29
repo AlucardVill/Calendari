@@ -3686,7 +3686,6 @@ function handleCompleteTask(data, userText, now) {
 // 4. Eliminar acciones y/o entornos (por fecha puntual, día de la semana o nombre)
 function handleDeleteSchedule(data, userText, now) {
   const norm = normalizeSearchStr(userText);
-  const keyword = extractSubjectKeyword(userText, data.titulo);
   const weekdays = extractWeekdaysFromText(userText);
   const targetThisMonth = /\b(este mes|mes actual)\b/.test(norm) || data.alcance === 'mes';
 
@@ -3716,12 +3715,8 @@ function handleDeleteSchedule(data, userText, now) {
     const dW = getWeekForDay(dY, dMI, dD);
     if (dW) {
       dateInfo = {
-        year: dY,
-        q: Math.floor(dMI / 3),
-        localM: dMI % 3,
-        localW: dW.localW,
-        dayIdx: dW.dayIdx,
-        taskKey: `${dY}-${dMI * 10 + dW.localW}`
+        year: dY, q: Math.floor(dMI / 3), localM: dMI % 3,
+        localW: dW.localW, dayIdx: dW.dayIdx, taskKey: `${dY}-${dMI * 10 + dW.localW}`
       };
     }
   }
@@ -3729,14 +3724,20 @@ function handleDeleteSchedule(data, userText, now) {
   let deletedTasks = 0;
   let affectedEntornos = 0;
 
-  if (deleteTasks) {
+  let keyword = '';
+  try { keyword = extractSubjectKeyword(userText, data.titulo); } catch(e) {}
+
+  // PROTECCIÓN 1: Comprobar que la lista existe y es un array antes de contar
+  if (deleteTasks && tasksData) {
     for (const key of Object.keys(tasksData)) {
       if (dateInfo && key !== dateInfo.taskKey) continue;
+      if (!Array.isArray(tasksData[key])) continue; 
+      
       const before = tasksData[key].length;
       tasksData[key] = tasksData[key].filter(t => {
         if (dateInfo && t.day !== dateInfo.dayIdx) return true;
         if (weekdays.length > 0 && !weekdays.includes(t.day)) return true;
-        if (keyword && !normalizeSearchStr(t.text).includes(keyword)) return true;
+        if (keyword && !normalizeSearchStr(t.text || '').includes(keyword)) return true;
         return false;
       });
       deletedTasks += (before - tasksData[key].length);
@@ -3744,7 +3745,8 @@ function handleDeleteSchedule(data, userText, now) {
     if (deletedTasks > 0) safeSetItem('wkTasks', JSON.stringify(tasksData));
   }
 
-  if (deleteEntornos) {
+  // PROTECCIÓN 2: Comprobar que los entornos son un array
+  if (deleteEntornos && Array.isArray(entornosData)) {
     const targetYear = now.getFullYear();
     const targetQ = Math.floor(now.getMonth() / 3);
     const targetLocalM = now.getMonth() % 3;
@@ -3752,71 +3754,49 @@ function handleDeleteSchedule(data, userText, now) {
     let seq = 1;
 
     for (const e of entornosData) {
-      const nameMatches = !keyword || normalizeSearchStr(e.text).includes(keyword);
-      if (!nameMatches) {
-        nextEntornos.push(e);
-        continue;
-      }
+      if (!e) continue;
+      const nameMatches = !keyword || normalizeSearchStr(e.text || '').includes(keyword);
+      if (!nameMatches) { nextEntornos.push(e); continue; }
 
-      // Caso A: Eliminar de un día específico (ej. "del día de hoy")
+      // Caso A: Eliminar de un día específico
       if (dateInfo) {
-        const appliesToDate = e.year === dateInfo.year &&
-          e.q === dateInfo.q &&
-          e.months.includes(dateInfo.localM) &&
-          e.weeks.includes(dateInfo.localW) &&
-          e.days.includes(dateInfo.dayIdx);
+        const eMonths = Array.isArray(e.months) ? e.months : [];
+        const eWeeks = Array.isArray(e.weeks) ? e.weeks : [];
+        const eDays = Array.isArray(e.days) ? e.days : [];
 
-        if (!appliesToDate) {
-          nextEntornos.push(e);
-          continue;
-        }
+        const appliesToDate = e.year === dateInfo.year && e.q === dateInfo.q &&
+          eMonths.includes(dateInfo.localM) && eWeeks.includes(dateInfo.localW) && eDays.includes(dateInfo.dayIdx);
+
+        if (!appliesToDate) { nextEntornos.push(e); continue; }
 
         affectedEntornos++;
-        // Si es recurrente en otros meses/semanas/días, conservar el resto intacto y quitar solo ese día
-        for (const m of e.months) {
-          if (m !== dateInfo.localM) {
-            nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [m] });
-          }
+        for (const m of eMonths) {
+          if (m !== dateInfo.localM) nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [m] });
         }
-        for (const w of e.weeks) {
-          if (w !== dateInfo.localW) {
-            nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [dateInfo.localM], weeks: [w] });
-          }
+        for (const w of eWeeks) {
+          if (w !== dateInfo.localW) nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [dateInfo.localM], weeks: [w] });
         }
-        const remainingDays = e.days.filter(d => d !== dateInfo.dayIdx);
+        const remainingDays = eDays.filter(d => d !== dateInfo.dayIdx);
         if (remainingDays.length > 0) {
-          nextEntornos.push({
-            ...e,
-            id: Date.now() + (seq++),
-            months: [dateInfo.localM],
-            weeks: [dateInfo.localW],
-            days: remainingDays
-          });
+          nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [dateInfo.localM], weeks: [dateInfo.localW], days: remainingDays });
         }
         continue;
       }
 
       // Caso B: Eliminar por mes o días de la semana
-      const monthMatches = !targetThisMonth || (e.year === targetYear && e.q === targetQ && e.months.includes(targetLocalM));
-      if (!monthMatches) {
-        nextEntornos.push(e);
-        continue;
-      }
+      const monthMatches = !targetThisMonth || (e.year === targetYear && e.q === targetQ && (Array.isArray(e.months) ? e.months.includes(targetLocalM) : false));
+      if (!monthMatches) { nextEntornos.push(e); continue; }
 
       if (weekdays.length > 0) {
-        const hasTargetDay = e.days.some(d => weekdays.includes(d));
-        if (!hasTargetDay) {
-          nextEntornos.push(e);
-          continue;
-        }
+        const eDays = Array.isArray(e.days) ? e.days : [];
+        const hasTargetDay = eDays.some(d => weekdays.includes(d));
+        if (!hasTargetDay) { nextEntornos.push(e); continue; }
         affectedEntornos++;
-        const remainingDays = e.days.filter(d => !weekdays.includes(d));
+        const remainingDays = eDays.filter(d => !weekdays.includes(d));
 
-        if (targetThisMonth && e.months.length > 1) {
+        if (targetThisMonth && e.months && e.months.length > 1) {
           nextEntornos.push({ ...e, months: e.months.filter(m => m !== targetLocalM) });
-          if (remainingDays.length > 0) {
-            nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [targetLocalM], days: remainingDays });
-          }
+          if (remainingDays.length > 0) nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [targetLocalM], days: remainingDays });
         } else if (remainingDays.length > 0) {
           nextEntornos.push({ ...e, days: remainingDays });
         }
@@ -3835,13 +3815,14 @@ function handleDeleteSchedule(data, userText, now) {
     return 'No encontré acciones ni entornos que coincidan para eliminar.';
   }
 
-try { refreshCalendarAndBars(); } catch(e) { console.error("Error al actualizar:", e); }
+  try { refreshCalendarAndBars(); } catch(e) { console.error("Error al actualizar:", e); }
   const partes = [];
   if (deletedTasks > 0) partes.push(`${deletedTasks} acción(es)`);
   if (affectedEntornos > 0) partes.push(`${affectedEntornos} entorno(s)`);
   return `Se eliminaron ${partes.join(' y ')}.`;
 }
-   // 6. Añadir / escribir una nota en un día concreto
+
+// 6. Añadir / escribir una nota en un día concreto
 function handleAddNote(data, userText, now) {
   const norm = normalizeSearchStr(userText);
   let targetDateISO = formatDateISO(now);
@@ -3856,12 +3837,10 @@ function handleAddNote(data, userText, now) {
 
   let content = '';
   
-  // TRUCO: Si hay dos puntos (:), tomamos TODO el texto a la derecha y lo transcribimos literal.
   const colonIndex = userText.indexOf(':');
   if (colonIndex !== -1) {
       content = userText.substring(colonIndex + 1).trim();
   } 
-  // Si no hay dos puntos, intentamos usar lo que dijo la IA.
   else if (data && typeof data.contenidoNota === 'string') {
       content = data.contenidoNota.trim();
   }
@@ -3870,7 +3849,6 @@ function handleAddNote(data, userText, now) {
     return 'No entendi que texto debo anadir. Escribe el texto despues de dos puntos (:).';
   }
 
-  // Guardamos texto plano. Sin <div>, sin etiquetas raras.
   const block = escapeHtml(content).replace(/\n/g, '<br>');
   const existing = notesData[targetDateISO] || '';
   
@@ -3896,6 +3874,7 @@ function handleAddNote(data, userText, now) {
 
   return 'Nota anadida al ' + targetDateISO + ': "' + content + '"';
 }
+
 // 7. Responder preguntas sobre tiempo o tareas
 function handleQuestion(data, userText, now) {
   const norm = normalizeSearchStr(userText);
@@ -3915,7 +3894,7 @@ function handleQuestion(data, userText, now) {
       const m = Math.floor((diff % 3600000) / 60000);
       response += `Te quedan ${h} horas y ${m} minutos de hoy. `;
     } else if (type === 'semana') {
-      const dW = now.getDay(); // 0 es domingo
+      const dW = now.getDay();
       const daysLeft = dW === 0 ? 0 : 7 - dW;
       response += `Quedan ${daysLeft} días para que acabe la semana. `;
     } else if (type === 'mes') {
@@ -3964,7 +3943,6 @@ function handleQuestion(data, userText, now) {
       let resumenNota = tempDiv.textContent.trim();
       if (resumenNota.length > 50) resumenNota = resumenNota.substring(0, 50) + '...';
       
-      // Aquí el enlace es simplemente "[Ver nota]" con subrayado
       response += `<span style="color:var(--muted); font-size:0.8rem;">📝 Resumen nota:</span> ${resumenNota}\n`;
       response += `<a href="#" onclick="openNotesForDate('${iso}'); return false;" style="color:var(--accent); text-decoration:underline; font-weight:bold; font-size:0.8rem;">[Ver nota]</a>\n`;
     }
@@ -4217,12 +4195,10 @@ async function runLocalAiCommand() {
         summary = applyParsedSchedule({}, userText);
       }
       appendAiMessage('ai', summary + ' ⚡');
-    } catch(e) {
+       } catch(e) {
       console.error("Error en atajo:", e);
-      appendAiMessage('ai', "Hubo un pequeño error al ejecutar el comando local.");
+      appendAiMessage('ai', "Error local: " + e.message); // 👈 Esto te dirá qué falla
     }
-    return; // 👈 ESTO ES CLAVE: Evita que se duplique y que vaya a la IA
-  }
 
   // --- FLUJO NORMAL CON IA ---
   appendAiMessage('user', userText);

@@ -3098,1479 +3098,708 @@ if (document.getElementById('hidden-bar-pills')) renderHiddenBarColumns();
             if (shouldBlock('forward')) kill(e);
         }
     }, true);
+/* ================================================================
+   ASISTENTE IA v2 — Pipeline de lenguaje natural unificado
+   ----------------------------------------------------------------
+   REEMPLAZA en tu HTML todo lo que va desde la línea
+   "const COLOR_PALETTE = {" hasta el FINAL del <script>
+   (incluye detectAiIntent, handleDivideDay, detectLocalIntent,
+   runLocalAiCommand y el cierre "})();" final).
+   Este archivo ya trae ese cierre al final.
+
+   Depende del script principal: entornosData, tasksData,
+   getWeekForDay, getTaskDay, ensureYearTracked, meses, diasFull,
+   safeSetItem, saveTimersState, renderTimersUI, renderActiveWindow,
+   renderDayTaskMarks, drawCalendar, openModal, switchPanelState,
+   escapeHtml, notesData, scheduleNotesSave, timersList,
+   TIMER_PALETTE, lastDayMarksSig, formatClock.
+   ================================================================ */
+
 const COLOR_PALETTE = {
-  rojo: '#b86570', roja: '#b86570',
-  rosa: '#d9778b', rosado: '#d9778b', fucsia: '#d9778b',
-  verde: '#2c8a75', esmeralda: '#2c8a75',
-  azul: '#4d85b5', celeste: '#38bdf8', cian: '#38bdf8',
-  turquesa: '#3b918b',
-  morado: '#8670a6', morada: '#8670a6', lila: '#8670a6', violeta: '#8670a6', lavanda: '#8670a6',
-  amarillo: '#b8964a', amarilla: '#b8964a', ocre: '#b8964a',
-  dorado: '#c9a76b', dorada: '#c9a76b', oro: '#c9a76b',
-  naranja: '#c47a45', coral: '#c47a45',
-  gris: '#7f8c8b',
-  blanco: '#dce3e1', blanca: '#dce3e1'
+  rojo:'#b86570', roja:'#b86570', rosa:'#d9778b', rosado:'#d9778b', fucsia:'#d9778b',
+  verde:'#2c8a75', esmeralda:'#2c8a75',
+  azul:'#4d85b5', celeste:'#38bdf8', cian:'#38bdf8', turquesa:'#3b918b',
+  morado:'#8670a6', morada:'#8670a6', lila:'#8670a6', violeta:'#8670a6', lavanda:'#8670a6',
+  amarillo:'#b8964a', amarilla:'#b8964a', ocre:'#b8964a',
+  dorado:'#c9a76b', dorada:'#c9a76b', oro:'#c9a76b',
+  naranja:'#c47a45', coral:'#c47a45', gris:'#7f8c8b',
+  blanco:'#dce3e1', blanca:'#dce3e1'
 };
+const COLOR_NAMES = {};
+Object.keys(COLOR_PALETTE).forEach(n => { const h = COLOR_PALETTE[n]; if (!COLOR_NAMES[h]) COLOR_NAMES[h] = n; });
 
-let aiEngine = null;
-let loadedModelId = null;
-let isAiBusy = false;
-let lastCreatedItem = null;    
-
+let aiEngine = null, loadedModelId = null, isAiBusy = false;
 let aiChatHistory = [];
 
+/* ==================== CHAT UI ==================== */
 function appendAiMessage(role, text) {
-  const historyEl = document.getElementById('ai-chat-history');
-  if (!historyEl) return;
-  
-  const bubble = document.createElement('div');
-  bubble.className = `ai-bubble ${role}`;
-  bubble.innerHTML = String(text).replace(/\n/g, '<br>');
-  
-  historyEl.appendChild(bubble);
-  historyEl.scrollTop = historyEl.scrollHeight;
-  
-  aiChatHistory.push({ role, text });
+  const el = document.getElementById('ai-chat-history');
+  if (!el) return;
+  const b = document.createElement('div');
+  b.className = 'ai-bubble ' + role;
+  b.textContent = String(text);
+  el.appendChild(b);
+  el.scrollTop = el.scrollHeight;
+  aiChatHistory.push({ role, text: String(text) });
+  if (aiChatHistory.length > 60) aiChatHistory.shift();
 }
 
 function openAiModal() {
-  document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => {
-    el.style.display = 'none';
-  });
-  const aiPanel = document.getElementById('modal-content-ai');
-  if (aiPanel) aiPanel.style.display = 'flex';
-  
+  document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => { el.style.display = 'none'; });
+  const p = document.getElementById('modal-content-ai');
+  if (p) p.style.display = 'flex';
+  if (typeof switchPanelState === 'function') switchPanelState('modal-content-ai');
   if (typeof openModal === 'function') openModal();
-  
-  // Si es la primera vez que se abre en esta sesión, saludamos
-  const historyEl = document.getElementById('ai-chat-history');
-  if (historyEl && historyEl.innerHTML.trim() === '') {
-    appendAiMessage('ai', '¡Hola! Soy tu asistente. ¿Qué necesitas hacer hoy?');
+  const h = document.getElementById('ai-chat-history');
+  if (h && !h.childElementCount) {
+    appendAiMessage('ai', '¡Hola! Ejemplos de lo que entiendo:\n• "crea entorno Estudio mañana de 8 a 10 color verde"\n• "añade acción Gimnasio lunes y viernes a las 7"\n• "divide hoy en bloques de 2 horas llamados Trabajo"\n• "¿qué tengo hoy?" · "completa Estudio"\n• "mueve Reunión de las 10 a las 12 mañana"\n• "timer Enfoque 25 minutos"');
   }
-
-  setTimeout(() => document.getElementById('inp-ai-prompt')?.focus(), 80);
+  setTimeout(() => { const i = document.getElementById('inp-ai-prompt'); if (i) i.focus(); }, 80);
 }
 
 async function ensureAiEngine() {
-  const selectedModel = document.getElementById('ai-model-select').value;
+  const sel = document.getElementById('ai-model-select');
+  const selectedModel = sel.value;
   if (aiEngine && loadedModelId === selectedModel) return aiEngine;
-
-  if (!navigator.gpu) {
-    throw new Error("Este navegador o dispositivo no tiene WebGPU activo.");
-  }
-
+  if (!navigator.gpu) throw new Error('WebGPU no disponible en este navegador/dispositivo.');
   const statusText = document.getElementById('ai-status-text');
   const progWrap = document.getElementById('ai-progress-wrap');
   const progFill = document.getElementById('ai-progress-fill');
   progWrap.style.display = 'block';
-  statusText.textContent = "Cargando motor WebLLM...";
-
-  const webllm = await import("https://esm.run/@mlc-ai/web-llm");
-
-  aiEngine = await webllm.CreateMLCEngine(selectedModel, {
-    initProgressCallback: (report) => {
-      statusText.textContent = report.text;
-      if (typeof report.progress === 'number') {
-        progFill.style.width = Math.round(report.progress * 100) + '%';
+  statusText.textContent = 'Cargando motor WebLLM...';
+  sel.disabled = true;
+  try {
+    const webllm = await import('https://esm.run/@mlc-ai/web-llm');
+    aiEngine = await webllm.CreateMLCEngine(selectedModel, {
+      initProgressCallback: (r) => {
+        statusText.textContent = r.text;
+        if (typeof r.progress === 'number') progFill.style.width = Math.round(r.progress * 100) + '%';
       }
-    }
-  });
-
-  loadedModelId = selectedModel;
-  statusText.textContent = "Modelo cargado en memoria local.";
-  setTimeout(() => { progWrap.style.display = 'none'; }, 800);
-  return aiEngine;
+    });
+    loadedModelId = selectedModel;
+    statusText.textContent = 'Modelo cargado en memoria local.';
+    setTimeout(() => { progWrap.style.display = 'none'; }, 800);
+    return aiEngine;
+  } finally { sel.disabled = false; }
 }
 
-function addMinutesToHHMM(hhmm, mins) {
-  if (!hhmm || !mins || mins <= 0) return null;
-  const [h, m] = hhmm.split(':').map(Number);
-  const total = (((h * 60 + m + mins) % 1440) + 1440) % 1440;
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-}
-
-function resolveAiColor(rawColor, tipo, originalPrompt = '') {
-  const defaultColor = tipo === 'entorno' ? '#c9a76b' : '#4d85b5';
-
-  if (typeof rawColor === 'string') {
-    const clean = rawColor.trim().toLowerCase();
-    if (/^#[0-9a-f]{6}$/i.test(clean)) return clean;
-    for (const [name, hex] of Object.entries(COLOR_PALETTE)) {
-      if (clean.includes(name)) return hex;
-    }
-  }
-
-  const text = originalPrompt.toLowerCase();
-  for (const [name, hex] of Object.entries(COLOR_PALETTE)) {
-    const regex = new RegExp(`\\b${name}\\b`, 'i');
-    if (regex.test(text)) return hex;
-  }
-
-  return defaultColor;
-}
-
-function normalizeAiDate(rawDate, now) {
-  if (typeof rawDate === 'string') {
-    const m = rawDate.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (m) {
-      return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-    }
-  }
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-}
-
-function normalizeAiTime(rawTime) {
-  if (typeof rawTime !== 'string') return null;
-  const m = rawTime.trim().toLowerCase().match(/^(\d{1,2}):(\d{1,2})(?::\d{1,2})?\s*(am|pm|a\.m\.|p\.m\.)?$/);
+/* ==================== HELPERS BASE ==================== */
+function formatDateISO(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function addDaysToISO(iso, days) { const p = iso.split('-').map(Number); return formatDateISO(new Date(p[0], p[1] - 1, p[2] + days)); }
+function hhmmToMinutes(h) { if (!h) return 0; const p = h.split(':').map(Number); return p[0] * 60 + (p[1] || 0); }
+function minutesToHHMM(t) { t = Math.max(0, Math.min(1439, Math.round(t))); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); }
+function addMinutesToHHMM(hhmm, mins) { if (!hhmm || !mins) return null; return minutesToHHMM((hhmmToMinutes(hhmm) + mins) % 1440); }
+function diffMinutesHHMM(a, b) { if (!a || !b) return 0; const d = hhmmToMinutes(b) - hhmmToMinutes(a); return d > 0 ? d : 0; }
+function normalizeAiTime(raw) {
+  if (typeof raw !== 'string') return null;
+  const m = raw.trim().toLowerCase().match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(am|pm)?$/);
   if (!m) return null;
-  let h = parseInt(m[1], 10);
-  const min = parseInt(m[2], 10);
-  const mer = m[3] || '';
-  if (mer.startsWith('p') && h < 12) h += 12;
-  if (mer.startsWith('a') && h === 12) h = 0;
-  if (h < 0 || h > 23 || min < 0 || min > 59) return null;
-  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+  let h = +m[1]; const mm = +m[2];
+  if (m[3] === 'pm' && h < 12) h += 12;
+  if (m[3] === 'am' && h === 12) h = 0;
+  if (h > 23 || mm > 59) return null;
+  return String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+}
+function normalizeAiDate(raw, now) {
+  if (typeof raw === 'string') {
+    const m = raw.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+  }
+  return formatDateISO(now || new Date());
+}
+function resolveAiColor(raw, tipo, orig) {
+  const dflt = tipo === 'entorno' ? '#c9a76b' : '#4d85b5';
+  if (typeof raw === 'string') {
+    const c = raw.trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/i.test(c)) return c;
+    for (const [n, h] of Object.entries(COLOR_PALETTE)) if (c.includes(n)) return h;
+  }
+  const t = (orig || '').toLowerCase();
+  for (const [n, h] of Object.entries(COLOR_PALETTE)) {
+    if (new RegExp('\\b' + n + '\\b', 'i').test(t)) return h;
+  }
+  return dflt;
 }
 
-function parseSpanishWordNumber(token) {
-  const map = {
-    un: 1, una: 1, uno: 1,
-    dos: 2, tres: 3, cuatro: 4, cinco: 5,
-    seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10,
-    once: 11, doce: 12, quince: 15, veinte: 20, treinta: 30, cuarenta: 40, cuarenta_y_cinco: 45
-  };
-  const clean = String(token || '').trim().toLowerCase().replace(/\s+/g, '_');
-  if (map[clean] !== undefined) return map[clean];
-  const n = parseFloat(clean.replace(',', '.'));
+/* ==================== NLP CORE ==================== */
+// Plegado: minúsculas, sin acentos, con mapa de índices al texto original.
+function nlpFold(s) {
+  const lower = String(s).toLowerCase();
+  const ACC = { a: 'áàäâ', e: 'éèëê', i: 'íìïî', o: 'óòöô', u: 'úùüû', n: 'ñ' };
+  let str = '', map = [], pend = false;
+  for (let i = 0; i < lower.length; i++) {
+    const c = lower[i];
+    let rep = null;
+    for (const k in ACC) { if (ACC[k].indexOf(c) !== -1) { rep = k; break; } }
+    if (rep === null) rep = c;
+    if (/[a-z0-9:#]/.test(rep)) {
+      if (pend) { str += ' '; map.push(i); pend = false; }
+      str += rep; map.push(i);
+    } else {
+      pend = true; // espacios y puntuación -> separador ("a.m." => "a m")
+    }
+  }
+  return { str, map };
+}
+
+const NLP_MONTHS = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, octubre: 9, noviembre: 10, diciembre: 11 };
+const NLP_WEEKDAYS = [['lunes', 0], ['martes', 1], ['miercoles', 2], ['jueves', 3], ['viernes', 4], ['sabado', 5], ['domingo', 6]];
+const NLP_NUMWORDS = { 'un cuarto': 0.25, 'tres cuartos': 0.75, media: 0.5, una: 1, un: 1, uno: 1, dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, nueve: 9, diez: 10, once: 11, doce: 12, quince: 15, veinte: 20, treinta: 30 };
+const NLP_DUR_UNITS = { h: 60, hora: 60, horas: 60, hr: 60, hrs: 60, min: 1, minuto: 1, minutos: 1, mins: 1 };
+function nlpNum(tok) {
+  if (tok == null) return 0;
+  const t = String(tok).toLowerCase();
+  if (NLP_NUMWORDS[t] !== undefined) return NLP_NUMWORDS[t];
+  const n = parseFloat(t.replace(',', '.'));
   return isNaN(n) ? 0 : n;
 }
+const NLP_MER = '(?:\\s*(?:am|pm|a m|p m|de la manana|de la tarde|de la noche|de la madrugada))?';
+const NLP_RE_RANGE = new RegExp('\\b(?:de|desde)\\s+(?:las\\s+)?(\\d{1,2})(?::(\\d{2}))?' + NLP_MER + '\\s*(?:a|hasta)\\s+(?:las\\s+)?(\\d{1,2})(?::(\\d{2}))?' + NLP_MER + '\\b');
+const NLP_RE_SINGLE = new RegExp('\\b(?:a|desde|para|sobre|que empiece a|empieza a)\\s+(?:las\\s+)?(\\d{1,2})(?::(\\d{2}))?' + NLP_MER + '\\b');
+const NLP_RE_STEP = /\bcada\s+(\d+|una|un|media|dos|tres|cuatro|cinco)\s*(horas?|hrs?|h|minutos?|mins?|min)\b|(?:\bde\s+(\d+)\s+en\s+(\d+)\s*(horas?|h|minutos?|min)\b)/;
+const NLP_RE_COUNT = /\b(\d+|una|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|doce|quince|veinte)\s+(entornos?|acciones?|tareas?|bloques?|sesiones?|veces)\b/;
+const NLP_RE_DUR1 = /\b(?:durante|por|duracion de?|de)\s+(un cuarto|tres cuartos|media|\d+|una|un|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s*(horas?|hrs?|h|minutos?|mins?|min)\b/;
+const NLP_RE_DUR2 = /\b(un cuarto|tres cuartos|media|\d+)\s*(horas?|hrs?|h|minutos?|mins?|min)\b/;
 
-function parseSpanishClockParts(hourStr, minStr, meridiemStr) {
-  let h = parseInt(hourStr, 10);
-  const min = minStr ? parseInt(minStr, 10) : 0;
-  const mer = (meridiemStr || '').toLowerCase().replace(/\./g, '').trim();
+function nlpClock(hs, ms, mer) {
+  let h = parseInt(hs, 10); const m = ms ? parseInt(ms, 10) : 0;
+  mer = (mer || '').replace(/\./g, '').trim();
+  if (isNaN(h) || isNaN(m) || m > 59 || h > 24) return null;
+  if (h === 24) h = 0;
+  if (/pm|tarde/.test(mer)) { if (h < 12) h += 12; }
+  else if (/noche/.test(mer)) { if (h === 12) h = 0; else if (h < 12) h += 12; }
+  else if (/am|manana|madrugada/.test(mer)) { if (h === 12) h = 0; }
+  if (h > 23) return null;
+  return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+}
 
-  if (isNaN(h) || isNaN(min) || min < 0 || min > 59) return null;
-
-  if (mer.includes('pm') || mer.includes('tarde') || mer.includes('noche')) {
-    if (mer.includes('noche') && h === 12) h = 0;
-    else if (h < 12) h += 12;
-  } else if (mer.includes('am') || mer.includes('mañana') || mer.includes('madrugada')) {
-    if (h === 12) h = 0;
+function nlpDateFromToken(tok, now) {
+  const today = formatDateISO(now);
+  if (tok === 'hoy') return today;
+  if (tok === 'manana') return addDaysToISO(today, 1);
+  if (tok === 'pasado manana') return addDaysToISO(today, 2);
+  if (tok === 'ayer') return addDaysToISO(today, -1);
+  const wd = NLP_WEEKDAYS.find(w => w[0] === tok);
+  if (wd) {
+    const todayIdx = (now.getDay() + 6) % 7;
+    const diff = ((wd[1] - todayIdx + 7) % 7) || 7;
+    return addDaysToISO(today, diff);
   }
-
-  if (h < 0 || h > 23) return null;
-  return `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
+  const iso = tok.match(/^(20\d{2})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) return iso[1] + '-' + iso[2].padStart(2, '0') + '-' + iso[3].padStart(2, '0');
+  const dm = tok.match(/^(\d{1,2}) de (\w+)$/);
+  if (dm && NLP_MONTHS[dm[2]] !== undefined) {
+    let yy = now.getFullYear();
+    if (new Date(yy, NLP_MONTHS[dm[2]], +dm[1]) < new Date(now.getFullYear(), now.getMonth(), now.getDate())) yy++;
+    return formatDateISO(new Date(yy, NLP_MONTHS[dm[2]], +dm[1]));
+  }
+  return today;
 }
 
-function normalizeSearchStr(str) {
-  return String(str || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .trim();
+const NLP_CON_HEAVY = 'crea|crear|creame|agrega|agregar|agregame|anade|anadir|anademe|pon|poner|ponme|programa|programar|programame|organiza|organizar|organizame|divideme|divide|dividir|reparte|repartir|reparteme|hazme|haz|prepara|preparar|reserva|reservar|necesito|quiero|dame|puedes|por favor|porfa|favor|entorno|entornos|accion|acciones|tarea|tareas|bloque|bloques|sesion|sesiones|veces|color|llamado|llamada|llamados|llamadas|nombre|para|desde|hasta|con|sin|todo el dia|el|la|los|las|un|una|unos|unas|de|del|al|a|en|y|o|que|mi|mis|me|se|proximo|proxima|este|esta|esto';
+const NLP_RE_CON_HEAVY = new RegExp('\\b(' + NLP_CON_HEAVY + ')\\b', 'gi');
+const NLP_RE_CON_LIGHT = /\b(crea|crear|creame|agrega|anade|ponme|pon|programa|organiza|divideme|reparte|hazme|prepara|reserva|necesito|quiero|dame|puedes|por favor|entorno|entornos|accion|acciones|tarea|tareas|bloque|bloques|sesion|sesiones|veces|color|llamado|llamada|llamados|llamadas|nombre)\b/gi;
+
+function nlpCleanTitle(raw, spans) {
+  let t = String(raw);
+  for (let i = spans.length - 1; i >= 0; i--) {
+    const a = spans[i][0], b = spans[i][1];
+    if (a >= 0 && b > a) t = t.slice(0, a) + ' ' + t.slice(b);
+  }
+  const clean = (x) => x.replace(/[^\wáéíóúñü #:_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const heavy = clean(t.replace(NLP_RE_CON_HEAVY, ' '));
+  if (heavy.split(' ').filter(Boolean).length >= 2) return heavy;
+  const light = clean(t.replace(NLP_RE_CON_LIGHT, ' '));
+  return light || heavy;
 }
 
-function formatDateISO(dateObj) {
-  return `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, '0')}-${String(dateObj.getDate()).padStart(2, '0')}`;
-}
-
-function addDaysToISO(isoStr, days) {
-  const [y, m, d] = isoStr.split('-').map(Number);
-  const dt = new Date(y, m - 1, d + days);
-  return formatDateISO(dt);
-}
-
-function diffMinutesHHMM(startHHMM, endHHMM) {
-  if (!startHHMM || !endHHMM) return 0;
-  const [h1, m1] = startHHMM.split(':').map(Number);
-  const [h2, m2] = endHHMM.split(':').map(Number);
-  const diff = (h2 * 60 + m2) - (h1 * 60 + m1);
-  return diff > 0 ? diff : 0;
-}
-
-function hhmmToMinutes(hhmm) {
-  if (!hhmm) return 0;
-  const [h, m] = hhmm.split(':').map(Number);
-  return h * 60 + m;
-}
-
-function minutesToHHMM(totalMins) {
-  if (totalMins >= 1440) return '23:59';
-  const clamped = Math.max(0, totalMins);
-  const h = Math.floor(clamped / 60);
-  const m = clamped % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-}
-
-function extractWeekdaysFromText(text) {
-  const map = {
-    lunes: 0, martes: 1, miercoles: 2, jueves: 3,
-    viernes: 4, sabado: 5, domingo: 6
+/* ---------- Parser principal ---------- */
+function nlpParse(rawText, now) {
+  now = now || new Date();
+  const folded = nlpFold(rawText);
+  const s = folded.str;
+  const spans = [];
+  const spanOf = (m) => [[folded.map[m.index], folded.map[m.index + m[0].length - 1] + 1]];
+  const eat = (re) => {
+    const m = s.match(re);
+    if (m && m[0].trim()) spans.push(...spanOf(m));
+    return m;
   };
-  const norm = normalizeSearchStr(text);
-  const found = new Set();
-  Object.keys(map).forEach(dayName => {
-    if (new RegExp(`\\b${dayName}s?\\b`).test(norm)) found.add(map[dayName]);
-  });
-  return Array.from(found);
-}
 
-function extractFallbackFromPrompt(userText, now) {
-  let text = userText.toLowerCase();
-  // Convertir palabras a números para que entienda "seis 6 AM"
-  const wordNums = {'una': 1, 'uno': 1, 'dos': 2, 'tres': 3, 'cuatro': 4, 'cinco': 5, 'seis': 6, 'siete': 7, 'ocho': 8, 'nueve': 9, 'diez': 10, 'once': 11, 'doce': 12};
-  for (let w in wordNums) {
-    text = text.replace(new RegExp(`\\b${w}\\b`, 'gi'), wordNums[w]);
-  }
-  const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  let startHHMM = null;
-  let endHHMM = null;
-  let durationMins = 0;
-  let parsedDate = null;
+  const cmd = {
+    raw: rawText, intent: 'create', tipo: /\bentornos?\b/.test(s) ? 'entorno' : 'accion',
+    divide: false, title: '', searchTitle: '',
+    dateISO: null, destDateISO: null, explicitDate: false,
+    weekdays: [], start: null, end: null, destTime: null,
+    durationMin: 0, stepMin: 0, count: 0, color: null, confidence: 0
+  };
 
-  // 1. Fechas relativas (Parser Nivel 2)
-  if (/\bpasado mañana\b/.test(text)) {
-    parsedDate = addDaysToISO(formatDateISO(now), 2);
-  } else if (/\bmañana\b/.test(text)) {
-    parsedDate = addDaysToISO(formatDateISO(now), 1);
-  } else if (/\bayer\b/.test(text)) {
-    parsedDate = addDaysToISO(formatDateISO(now), -1);
-  } else {
-    const inDaysMatch = text.match(/\ben (\d+) d[ií]as?\b/);
-    if (inDaysMatch) parsedDate = addDaysToISO(formatDateISO(now), parseInt(inDaysMatch[1]));
-    
-    const weekdays = { lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6, domingo: 0 };
-    for (let dayName in weekdays) {
-      if (new RegExp(`\\b${dayName}\\b`, 'i').test(text)) {
-        const todayD = now.getDay();
-        const targetD = weekdays[dayName];
-        let diff = targetD - todayD;
-        if (diff <= 0) diff += 7; // Próximo
-        if (/\bpr[oó]xim[oa]\b/.test(text)) diff += (diff === 7 ? 0 : 7); // El que viene
-        parsedDate = addDaysToISO(formatDateISO(now), diff);
-        break;
+  // --- Intención ---
+  if (/\b(ayuda|help|que puedes hacer|como te uso)\b/.test(s)) cmd.intent = 'help';
+  else if (/\b(cuanto tiempo|cuanto falta|cuanto queda|tiempo libre|huecos?|que tengo|que hay|que hago|que toca|que esta|mis acciones|mis entornos|mis notas|mi agenda|mi horario|mi dia|mi programa|agenda|horario|pendientes?|resumen|resume|muestrame|ensename|listame|dime que)\b/.test(s)) cmd.intent = 'query';
+  else if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(s)) cmd.intent = 'delete';
+  else if (/\b(completa|completar|completalas|completalos|marca\b|marcar|marcadas?|termina|finaliza|realizadas?|cumplidas?)\b/.test(s)) cmd.intent = 'complete';
+  else if (/\b(mueve|mover|pasa|pasar|reprograma|reprogramar|traslada)\b/.test(s)) cmd.intent = 'move';
+  else if (/\bnotas?\b|\banota\b|\bapunta\b|\bapunte\b/.test(s)) cmd.intent = 'note';
+  else if (/\btimers?\b|\btemporizadores?\b|\bcronometro\b/.test(s)) cmd.intent = 'timer';
+
+  // --- Fecha y hora ---
+  if (cmd.intent === 'move') {
+    // múltiples referencias: la 1ª = origen, la 2ª = destino
+    const rng = s.match(NLP_RE_RANGE);
+    if (rng) {
+      cmd.start = nlpClock(rng[1], rng[2], rng[3]);
+      cmd.destTime = nlpClock(rng[4], rng[5], rng[6]);
+      spans.push(...spanOf(rng));
+    } else {
+      const times = [...s.matchAll(new RegExp(NLP_RE_SINGLE.source, 'g'))];
+      if (times.length) {
+        cmd.start = nlpClock(times[0][1], times[0][2], times[0][3]);
+        cmd.destTime = times[1] ? nlpClock(times[1][1], times[1][2], times[1][3]) : null;
+        times.slice(0, 2).forEach(x => spans.push(...spanOf(x)));
       }
     }
-  }
-
-  // 2. Horas exactas (ej: "a las 3 de la tarde", "8:30 pm")
-  const timeRegex = /\b(?:a\s+las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|de\s+la\s+tarde|de\s+la\s+noche|de\s+la\s+mañana)\b/i;
-  const match = text.match(timeRegex);
-  if (match) {
-    startHHMM = parseSpanishClockParts(match[1], match[2], match[3]);
-  } else if (/\bmediod[ií]a\b/.test(text)) {
-    startHHMM = '12:00';
-  } else if (/\bmedianoche\b/.test(text)) {
-    startHHMM = '00:00';
-  } else if (/\bahora\b/.test(text) || /\beste momento\b/.test(text)) {
-    startHHMM = nowHHMM;
-  }
-
-  // 3. Rangos de tiempo (ej: "de 8 a 10")
-  const rangeRegex = /\b(?:de|desde)\s+(\d{1,2})(?::(\d{2}))?\s*(?:a|hasta)\s+(\d{1,2})(?::(\d{2}))?\b/i;
-  const rMatch = text.match(rangeRegex);
-  if (rMatch) {
-    startHHMM = parseSpanishClockParts(rMatch[1], rMatch[2], '');
-    endHHMM = parseSpanishClockParts(rMatch[3], rMatch[4], '');
-  }
-
-  // 4. Duraciones (ej: "durante 2 horas", "en 30 minutos")
-  const durMatch = text.match(/\b(?:de|por|durante|en)\s+(\d+|un|una|dos|tres|cuatro|cinco|media)\s*(horas?|h|minutos?|mins?)\b/);
-  if (durMatch) {
-    const qty = durMatch[1] === 'media' ? 0.5 : parseSpanishWordNumber(durMatch[1]);
-    durationMins = durMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
-  }
-
-  return { startHHMM, endHHMM, durationMins, parsedDate };
-}
-function refreshCalendarAndBars() {
-  lastDayMarksSig = '';
-  try { renderDayTaskMarks(); } catch(e) { console.error("Error marcas:", e); }
-  try { renderActiveWindow(); } catch(e) { console.error("Error ventana:", e); }
-  try { drawCalendar(); } catch(e) { console.error("Error calendario:", e); }
-}
-
-function detectAiIntent(data, userText) {
-  const norm = normalizeSearchStr(userText);
-  const rawAction = normalizeSearchStr(data.accionIA);
-
-  // 1. NUEVO: Detectar preguntas de tiempo o consultas
-  if (/\b(cuanto tiempo|cuanto falta|cuanto dispongo|que tengo|que hago|que cosas|mis acciones|mis entornos|mis notas)\b/.test(norm) || rawAction === 'pregunta' || rawAction === 'consultar') {
-    return 'pregunta';
-  }
-
-  // 2. Múltiples bloques
-  const countMatch = norm.match(/\b(\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|varias|varios)\s+(?:entornos?|acciones?|tareas?|bloques?|sesiones?)\b/);
-  const hasMultipleCount = Boolean(countMatch && (countMatch[1] === 'varias' || countMatch[1] === 'varios' || parseSpanishWordNumber(countMatch[1]) > 1));
-  const hasExplicitDivide = /\b(divide|divideme|reparte|partir|bloques de|cada un[oa])\b/.test(norm);
-
-  if (hasExplicitDivide || hasMultipleCount) return 'dividir_dia';
-
-  // 3. Temporizador
-  if (/\b(temporizador|temporizadores|timer|timers|cronometro)\b/.test(norm) || rawAction === 'temporizador') return 'temporizador';
-
-  // 4. Nota
-  if (/\b(nota|notas|anota|anotar|apunta|apuntar)\b/.test(norm) || rawAction === 'nota' || rawAction === 'añadir_nota' || rawAction === 'anadir_nota') return 'nota';
-
-  // 5. Eliminar
-  if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(norm) || rawAction === 'eliminar') return 'eliminar';
-
-  // 6. Completar
-  if (/\b(marca|marcar|completa|completar|termina|finaliza|hecha|hecho|realizada|pendiente)\b/.test(norm) || rawAction === 'completar') return 'completar';
-
-  // 7. Mover
-  if (/\b(pasa|pasar|mueve|mover|reprograma|reprogramar|traslada|cambia)\b/.test(norm) || rawAction === 'mover') return 'mover';
-
-  return 'crear';
-}
-
-// 1. Dividir el día o crear N bloques consecutivos (ej. "crea tres entornos de dos horas cada uno a partir de ahora")
-function handleDivideDay(data, userText, now) {
-  const todayISO = formatDateISO(now);
-  const norm = normalizeSearchStr(userText);
-  const mentionsNowOrToday = /\b(hoy|ahora|a partir de ahora|desde ahora|en este momento|ya)\b/.test(norm) && !/\bmanana\b/.test(norm);
-
-  const baseDateStr = /\bmanana\b/.test(norm)
-    ? addDaysToISO(todayISO, 1)
-    : (mentionsNowOrToday ? todayISO : normalizeAiDate(data.fecha, now));
-
-  const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
-  const mI = month1 - 1;
-  const wInfo = getWeekForDay(year, mI, dayNum);
-  if (!wInfo) throw new Error("Fecha fuera de rango válido.");
-  ensureYearTracked(year);
-
-  const fallback = extractFallbackFromPrompt(userText, now);
-  const stepMins = fallback.durationMins > 0
-    ? fallback.durationMins
-    : (Number(data.duracionMinutos) > 0 ? Number(data.duracionMinutos) : 120);
-
-  const countMatch = norm.match(/\b(\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|varias|varios)\s+(?:entornos?|acciones?|tareas?|bloques?|sesiones?)\b/);
-  let count = 0;
-  if (countMatch) {
-    if (countMatch[1] === 'varias' || countMatch[1] === 'varios') {
-      count = 0; // 0 significa "crea todos los que quepan en el rango"
-    } else {
-      count = Math.max(1, Math.round(parseSpanishWordNumber(countMatch[1])));
+    const dRe = /\b(pasado manana|manana|hoy|ayer|lunes|martes|miercoles|jueves|viernes|sabado|domingo|\d{1,2} de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)|20\d{2}-\d{1,2}-\d{1,2})\b/g;
+    const dMs = [...s.matchAll(dRe)];
+    if (dMs.length) {
+      cmd.dateISO = nlpDateFromToken(dMs[0][0], now);
+      if (dMs[1]) cmd.destDateISO = nlpDateFromToken(dMs[1][0], now);
+      dMs.slice(0, 2).forEach(x => spans.push(...spanOf(x)));
+      cmd.explicitDate = true;
     }
-  }
-
-  let startMins = fallback.startHHMM
-    ? hhmmToMinutes(fallback.startHHMM)
-    : (data.horaInicio ? hhmmToMinutes(normalizeAiTime(data.horaInicio)) : 480);
-
-  let endMins;
-  if (fallback.endHHMM) {
-    endMins = hhmmToMinutes(fallback.endHHMM);
-  } else if (count > 0) {
-    endMins = Math.min(1440, startMins + count * stepMins);
-  } else if (data.horaFin) {
-    endMins = hhmmToMinutes(normalizeAiTime(data.horaFin));
   } else {
-    endMins = 1320;
-  }
-
-  if (/\b(todo el dia|24 horas|completo)\b/.test(norm) && !fallback.startHHMM && !fallback.endHHMM && count === 0) {
-    startMins = 0;
-    endMins = 1440;
-  }
-  if (endMins <= startMins) endMins = Math.min(1440, startMins + stepMins * (count || 4));
-
-  const tipo = /\bentornos?\b/.test(norm) || String(data.tipo || '').toLowerCase().includes('entorno') ? 'entorno' : 'accion';
-  const namedMatch = userText.match(/\bllamad[oa]s?\s+["']?([^"']+?)["']?(?:\s+(?:en|de|para|color|cada|a\s+partir)\b|$)/i);
-  const rawAiTitle = (data.titulo || '').trim();
-  const isGenericTitle = /^(entornos?|acciones?|tareas?|bloques?|sesiones?|dos|tres|cuatro|cinco|varias|varios)$/i.test(normalizeSearchStr(rawAiTitle).replace(/\s+/g, ''));
-    const baseTitle = (namedMatch ? namedMatch[1] : (!isGenericTitle && rawAiTitle ? rawAiTitle : (tipo === 'entorno' ? 'Entorno' : 'Acción'))).trim();
-  const color = resolveAiColor(data.color, tipo, userText);
-
-  let created = 0;
-  const q = Math.floor(mI / 3);
-  const localM = mI % 3;
-  const wN = mI * 10 + wInfo.localW;
-  const tK = `${year}-${wN}`;
-  if (tipo !== 'entorno' && !tasksData[tK]) tasksData[tK] = [];
-
-  for (let cur = startMins; (count > 0 ? (cur < endMins && created < count) : (cur + stepMins <= endMins)); cur += stepMins) {
-    const hIni = minutesToHHMM(cur);
-    const hFin = minutesToHHMM(Math.min(1440, cur + stepMins));
-    const itemTitle = (count > 1 || !namedMatch) ? `${baseTitle} ${created + 1}` : baseTitle;
-
-    if (tipo === 'entorno') {
-      entornosData.push({
-        id: Date.now() + created,
-        text: itemTitle,
-        color,
-        hour: hIni,
-        hourEnd: hFin,
-        year,
-        q,
-        months: [localM],
-        weeks: [wInfo.localW],
-        days: [wInfo.dayIdx]
-      });
+    let dm;
+    if ((dm = eat(/\bpasado manana\b/))) cmd.dateISO = addDaysToISO(formatDateISO(now), 2);
+    else if ((dm = eat(/\bmanana\b/))) cmd.dateISO = addDaysToISO(formatDateISO(now), 1);
+    else if ((dm = eat(/\bhoy\b/))) cmd.dateISO = formatDateISO(now);
+    else if ((dm = eat(/\bayer\b/))) cmd.dateISO = addDaysToISO(formatDateISO(now), -1);
+    else if ((dm = eat(/\ben (\d{1,3}) dias?\b/))) cmd.dateISO = addDaysToISO(formatDateISO(now), parseInt(dm[1], 10));
+    else if ((dm = eat(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/))) cmd.dateISO = dm[1] + '-' + dm[2].padStart(2, '0') + '-' + dm[3].padStart(2, '0');
+    else if ((dm = eat(/\b(\d{1,2}) de (enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/))) {
+      cmd.dateISO = nlpDateFromToken(dm[1] + ' de ' + dm[2], now);
     } else {
-      tasksData[tK].push({
-        id: Date.now() + created,
-        text: itemTitle,
-        done: false,
-        day: wInfo.dayIdx,
-        hour: hIni,
-        hourEnd: hFin,
-        color
-      });
+      const found = [];
+      for (const [name, idx] of NLP_WEEKDAYS) {
+        if (eat(new RegExp('\\b' + name + 's?\\b'))) found.push(idx);
+      }
+      if (found.length) {
+        cmd.weekdays = found;
+        const todayIdx = (now.getDay() + 6) % 7;
+        const soonest = Math.min(...found.map(d => ((d - todayIdx + 7) % 7) || 7));
+        cmd.dateISO = addDaysToISO(formatDateISO(now), soonest);
+      }
     }
-    created++;
+    if (cmd.dateISO) cmd.explicitDate = true;
+
+    let tm;
+    if ((tm = eat(NLP_RE_RANGE))) {
+      cmd.start = nlpClock(tm[1], tm[2], tm[3]);
+      cmd.end = nlpClock(tm[4], tm[5], tm[6]);
+    } else if ((tm = eat(NLP_RE_SINGLE))) {
+      cmd.start = nlpClock(tm[1], tm[2], tm[3]);
+    } else if ((tm = eat(/\bmediodia\b/))) cmd.start = '12:00';
+    else if ((tm = eat(/\bmedianoche\b/))) cmd.start = '00:00';
+    else if (/\b(ahora|ya mismo|enseguida)\b/.test(s)) cmd.start = minutesToHHMM(now.getHours() * 60 + now.getMinutes());
+  }
+  if (!cmd.dateISO) cmd.dateISO = formatDateISO(now);
+
+  // --- Paso / duración ---
+  let sm;
+  if ((sm = eat(NLP_RE_STEP))) {
+    const qty = sm[1] !== undefined ? sm[1] : sm[3];
+    const unit = sm[2] !== undefined && sm[2] !== '' ? sm[2] : sm[5];
+    cmd.stepMin = Math.round(nlpNum(qty) * (NLP_DUR_UNITS[unit] || 60));
+  }
+  if (!cmd.end) {
+    let du;
+    if ((du = eat(NLP_RE_DUR1)) || (du = eat(NLP_RE_DUR2))) {
+      const qty = du[1] !== undefined ? du[1] : du[2];
+      const unit = du[2] !== undefined && NLP_DUR_UNITS[du[2]] !== undefined ? du[2] : du[3];
+      cmd.durationMin = Math.round(nlpNum(qty) * (NLP_DUR_UNITS[unit] || 60));
+    }
   }
 
-  if (created === 0) return 'El rango horario es menor que la duración de cada bloque.';
+  // --- Cantidad ---
+  let cm;
+  if ((cm = eat(NLP_RE_COUNT))) cmd.count = Math.max(1, Math.round(nlpNum(cm[1])));
+  if ((/\bdivid(e|eme|ir)\b|\breparte\b/.test(s)) && (cmd.stepMin || cmd.durationMin || cmd.count)) cmd.divide = true;
+  if (cmd.count > 1) cmd.divide = true;
 
-  if (tipo === 'entorno') safeSetItem('wkEntornos', JSON.stringify(entornosData));
-  else safeSetItem('wkTasks', JSON.stringify(tasksData));
+  // --- Color ---
+  let colm;
+  if ((colm = eat(new RegExp('\\b(' + Object.keys(COLOR_PALETTE).join('|') + ')\\b')))) cmd.color = COLOR_PALETTE[colm[1]];
+  else if ((colm = eat(/#[0-9a-f]{6}\b/))) cmd.color = colm[0];
 
-  refreshCalendarAndBars();
-  return `Se crearon ${created} bloques de ${tipo} "${baseTitle}" para ${baseDateStr} (${minutesToHHMM(startMins)} - ${minutesToHHMM(endMins)}).`;
+  // --- Título ---
+  cmd.title = nlpCleanTitle(rawText, spans).replace(/\s+\d+$/, '').trim();
+  cmd.searchTitle = cmd.title;
+
+  // --- Confianza ---
+  let score = 0.4;
+  if (cmd.intent !== 'create' && cmd.intent !== 'help') score += 0.3;
+  if (cmd.start || cmd.end || cmd.durationMin) score += 0.2;
+  if (cmd.explicitDate) score += 0.1;
+  if (cmd.title) score += 0.15;
+  if (cmd.intent === 'query' || cmd.intent === 'help') score = Math.max(score, 0.9);
+  cmd.confidence = Math.min(1, score);
+  return cmd;
 }
 
-// 2. Mover / reprogramar acciones o entornos existentes
-function handleMoveSchedule(data, userText, now) {
-  const todayISO = formatDateISO(now);
-  const norm = normalizeSearchStr(userText);
-  const fallback = extractFallbackFromPrompt(userText, now);
+/* ==================== EJECUCIÓN ==================== */
+function nlpLoc(dateISO) {
+  const p = dateISO.split('-').map(Number);
+  const wInfo = getWeekForDay(p[0], p[1] - 1, p[2]);
+  if (!wInfo) return null;
+  return {
+    y: p[0], mI: p[1] - 1, d: p[2],
+    q: Math.floor((p[1] - 1) / 3), localM: (p[1] - 1) % 3,
+    localW: wInfo.localW, dayIdx: wInfo.dayIdx,
+    weekKey: p[0] + '-' + ((p[1] - 1) * 10 + wInfo.localW)
+  };
+}
+function nlpPrettyDate(iso, now) {
+  const p = iso.split('-').map(Number);
+  const dt = new Date(p[0], p[1] - 1, p[2]);
+  const wd = diasFull[(dt.getDay() + 6) % 7];
+  const today = formatDateISO(now);
+  const rel = iso === today ? 'hoy' : (iso === addDaysToISO(today, 1) ? 'mañana' : (iso === addDaysToISO(today, -1) ? 'ayer' : ''));
+  return wd + ' ' + p[2] + ' de ' + meses[p[1] - 1] + (rel ? ' (' + rel + ')' : '');
+}
+function nlpRefresh() {
+  try { lastDayMarksSig = ''; } catch (e) {}
+  try { renderDayTaskMarks(); } catch (e) {}
+  try { renderActiveWindow(); } catch (e) {}
+  try { drawCalendar(); } catch (e) {}
+}
 
-  const mentionsAllPending = /\b(todas?|todos|sin completar|pendientes?|no completadas?)\b/.test(norm);
-  const soloPendientes = Boolean(data.soloPendientes) || /\b(sin completar|pendientes?|no completadas?)\b/.test(norm);
-
-  let srcDateISO = todayISO;
-  if (/\bde manana\b/.test(norm)) srcDateISO = addDaysToISO(todayISO, 1);
-  else if (/\bde ayer\b/.test(norm)) srcDateISO = addDaysToISO(todayISO, -1);
-  else if (!/\bde hoy\b/.test(norm) && data.fecha) srcDateISO = normalizeAiDate(data.fecha, now);
-
-  let dstDateISO = srcDateISO;
-  if (/\b(para|a)\s+manana\b/.test(norm)) dstDateISO = addDaysToISO(todayISO, 1);
-  else if (/\b(para|a)\s+hoy\b/.test(norm)) dstDateISO = todayISO;
-  else if (data.fechaDestino) dstDateISO = normalizeAiDate(data.fechaDestino, now);
-
-  const srcHora = fallback.startHHMM || normalizeAiTime(data.horaInicio);
-  const dstHora = fallback.endHHMM || normalizeAiTime(data.horaDestino);
-  const keyword = mentionsAllPending ? '' : extractSubjectKeyword(userText, data.titulo);
-
-  const [sY, sM1, sD] = srcDateISO.split('-').map(Number);
-  const [dY, dM1, dD] = dstDateISO.split('-').map(Number);
-  const srcW = getWeekForDay(sY, sM1 - 1, sD);
-  const dstW = getWeekForDay(dY, dM1 - 1, dD);
-  if (!srcW || !dstW) throw new Error('Fecha origen o destino fuera de rango.');
-  ensureYearTracked(dY);
-
-  const srcKey = `${sY}-${(sM1 - 1) * 10 + srcW.localW}`;
-  const dstKey = `${dY}-${(dM1 - 1) * 10 + dstW.localW}`;
-  const srcList = tasksData[srcKey] || [];
-  if (!tasksData[dstKey]) tasksData[dstKey] = [];
-
-  const toMove = [];
-  const remaining = [];
-
-  for (const t of srcList) {
-    if (t.day !== srcW.dayIdx) { remaining.push(t); continue; }
-    if (soloPendientes && t.done) { remaining.push(t); continue; }
-    if (srcHora && t.hour !== srcHora) { remaining.push(t); continue; }
-    if (keyword && !normalizeSearchStr(t.text).includes(keyword)) { remaining.push(t); continue; }
-    toMove.push(t);
-  }
-
-  if (toMove.length > 0) {
-    tasksData[srcKey] = remaining;
-    for (const t of toMove) {
-      const origDur = diffMinutesHHMM(t.hour, t.hourEnd);
-      t.day = dstW.dayIdx;
-      if (dstHora) {
-        t.hour = dstHora;
-        if (origDur > 0) t.hourEnd = addMinutesToHHMM(dstHora, origDur);
-      }
-      tasksData[dstKey].push(t);
-    }
-    safeSetItem('wkTasks', JSON.stringify(tasksData));
-    refreshCalendarAndBars();
-    const horaInfo = dstHora ? ` a las ${dstHora}` : '';
-    return `Se movieron ${toMove.length} acción(es) de ${srcDateISO} a ${dstDateISO}${horaInfo}.`;
-  }
-
-  // Si no hubo acción coincidente, intentar mover un entorno en esa fecha/hora
-  const sMI = sM1 - 1;
-  const sQ = Math.floor(sMI / 3);
-  const sLocalM = sMI % 3;
-  let movedEntornos = 0;
-
-  for (const e of entornosData) {
-    if (e.year !== sY || e.q !== sQ || !e.months.includes(sLocalM) || !e.weeks.includes(srcW.localW) || !e.days.includes(srcW.dayIdx)) continue;
-    if (srcHora && e.hour !== srcHora) continue;
-    if (keyword && !normalizeSearchStr(e.text).includes(keyword)) continue;
-
-    const origDur = diffMinutesHHMM(e.hour, e.hourEnd);
-    const newHour = dstHora || e.hour;
-    const newHourEnd = (dstHora && origDur > 0) ? addMinutesToHHMM(dstHora, origDur) : e.hourEnd;
-
-    if (srcDateISO === dstDateISO) {
-      e.hour = newHour;
-      e.hourEnd = newHourEnd;
-    } else {
-      const dMI = dM1 - 1;
-      entornosData.push({
-        ...e,
-        id: Date.now() + movedEntornos,
-        hour: newHour,
-        hourEnd: newHourEnd,
-        year: dY,
-        q: Math.floor(dMI / 3),
-        months: [dMI % 3],
-        weeks: [dstW.localW],
-        days: [dstW.dayIdx]
-      });
-    }
-    movedEntornos++;
-  }
-
-  if (movedEntornos > 0) {
+function nlpExecCreate(cmd, now) {
+  const L = nlpLoc(cmd.destDateISO || cmd.dateISO);
+  if (!L) return 'Esa fecha no existe en el calendario.';
+  ensureYearTracked(L.y);
+  const color = cmd.color || (cmd.tipo === 'entorno' ? '#c9a76b' : '#4d85b5');
+  const colorTxt = COLOR_NAMES[color] || color;
+  let start = cmd.start, end = cmd.end;
+  if (start && !end && cmd.durationMin) end = addMinutesToHHMM(hhmmToMinutes(start), cmd.durationMin);
+  if (start && !end && cmd.tipo === 'entorno') end = addMinutesToHHMM(hhmmToMinutes(start), 60);
+  if (start && end && hhmmToMinutes(end) <= hhmmToMinutes(start)) end = addMinutesToHHMM(hhmmToMinutes(start), cmd.durationMin || 60);
+  const title = cmd.title || (cmd.tipo === 'entorno' ? 'Entorno' : 'Acción');
+  const days = cmd.weekdays.length ? cmd.weekdays : [L.dayIdx];
+  if (!tasksData[L.weekKey]) tasksData[L.weekKey] = [];
+  if (cmd.tipo === 'entorno') {
+    entornosData.push({ id: Date.now(), text: title, color, hour: start, hourEnd: end, year: L.y, q: L.q, months: [L.localM], weeks: [L.localW], days });
     safeSetItem('wkEntornos', JSON.stringify(entornosData));
-    refreshCalendarAndBars();
-    return `Se reprogramaron ${movedEntornos} entorno(s) a ${dstDateISO}${dstHora ? ` (${dstHora})` : ''}.`;
+  } else {
+    days.forEach((dj, i) => tasksData[L.weekKey].push({ id: Date.now() + i, text: title, done: false, day: dj, hour: start, hourEnd: end, color }));
+    safeSetItem('wkTasks', JSON.stringify(tasksData));
   }
-
-  return 'No encontré acciones ni entornos que coincidan para mover.';
-}
-// =================================================================
-// DETECCIÓN DE INTENCIÓN LOCAL (sin IA)
-// =================================================================
-function detectLocalIntent(text) {
-    const norm = normalizeSearchStr(text);
-
-    // 1) QUERY — preguntas, agenda, notas, tiempo
-    if (/\b(cuanto tiempo|cuanto falta|cuanto dispongo|cuanto queda|tiempo libre|huecos|pendientes?|que tengo|que hago|que hay|que cosas|mis acciones|mis entornos|mis notas|mi agenda|mi programa|mi horario|mi dia|agenda|programa|horario|traeme|muestrame|muestra|dame|lista|ver|mostrar|consultar|resumen)\b/.test(norm)) {
-        return 'query';
-    }
-
-    // 2) BULK — varios items a la vez
-    const timeRefs = text.match(/\b(?:a\s+las?|de|desde|hasta|a)\s+\d{1,2}(?::\d{1,2})?\s*(?:am|pm|de la tarde|de la noche|de la mañana|h|hrs?)?/gi) || [];
-    const hasSeparator = /(?:\s*,\s*|\s*;\s*|\s+y\s+|\s+también\s+|\s+luego\s+|\s+después\s+|\s+además\s+)/i.test(text);
-    if (timeRefs.length > 1 && hasSeparator) return 'bulk';
-
-    // 3) Note
-    if (/\b(nota|notas|notita|anota|anotar|apunta|apuntar|apunte)\b/.test(norm)) return 'note';
-
-    // 4) Delete
-    if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(norm)) return 'delete';
-
-    // 5) Complete
-    if (/\b(completa|completar|termina|finaliza|marca|marcar|hecha|hecho)\b/.test(norm)) return 'complete';
-
-    // 6) Move
-    if (/\b(mueve|mover|pasa|pasar|reprograma|reprogramar|traslada|cambia)\b/.test(norm)) return 'move';
-
-    // 7) Timer
-    if (/\b(timer|temporizador|cronometro)\b/.test(norm)) return 'timer';
-
-    // 8) Create (default si menciona verbos de creación)
-    if (/\b(crea|crear|añade|añadir|añademe|pon|poner|ponme|agrega|agregar|agregame|programa|programar|agenda|agendar|reserva|reservar)\b/.test(norm)) return 'create';
-
-    return 'unknown';
+  nlpRefresh();
+  const rec = days.length > 1 ? ' (' + days.map(d => diasFull[d].slice(0, 3)).join(', ') + ')' : '';
+  const timeTxt = start ? ' de ' + start + (end ? ' a ' + end : '') : '';
+  return '✅ ' + (cmd.tipo === 'entorno' ? 'Entorno' : 'Acción') + ' "' + title + '"' + rec + ' creada para ' + nlpPrettyDate(cmd.destDateISO || cmd.dateISO, now) + timeTxt + ', color ' + colorTxt + '.';
 }
 
-// =================================================================
-// EXTRAER UN ÚNICO RANGO DE HORA DE UN TEXTO
-// =================================================================
-function parseSingleTimeRange(seg, now) {
-    const norm = normalizeSearchStr(seg);
-
-    // Rango tipo: "de 9 a 11", "desde 9pm hasta 11pm", "de 9:30 a 11"
-    const r1 = norm.match(/\b(?:de|desde)\s+(\d{1,2})(?::(\d{1,2}))?\s*(?:am|pm|de la tarde|de la noche|de la mañana)?\s*(?:a|hasta|-)\s*(\d{1,2})(?::(\d{1,2}))?\s*(?:am|pm|de la tarde|de la noche|de la mañana)?\b/i);
-    if (r1) {
-        const mer = /pm|tarde|noche/.test(r1[0]) ? 'pm' : (/am|mañana/.test(r1[0]) ? 'am' : '');
-        const s = parseSpanishClockParts(r1[1], r1[2], mer);
-        const e = parseSpanishClockParts(r1[3], r1[4], mer);
-        if (s && e) return { start: s, end: e };
+function nlpExecDivide(cmd, now) {
+  const L = nlpLoc(cmd.dateISO);
+  if (!L) return 'Esa fecha no existe en el calendario.';
+  ensureYearTracked(L.y);
+  const folded = nlpFold(cmd.raw).str;
+  const step = cmd.stepMin || cmd.durationMin || 60;
+  let startMin = cmd.start ? hhmmToMinutes(cmd.start) : 8 * 60;
+  let endMin = cmd.end ? hhmmToMinutes(cmd.end) : null;
+  let count = cmd.count || 0;
+  if (/\btodo el dia\b/.test(folded)) { startMin = 0; endMin = 1440; }
+  if (!endMin) endMin = count > 0 ? Math.min(1440, startMin + step * count) : 22 * 60;
+  if (endMin <= startMin) endMin = Math.min(1440, startMin + step * (count || 4));
+  if (!count) count = Math.floor((endMin - startMin) / step);
+  if (count < 1) return 'El rango ' + minutesToHHMM(startMin) + '–' + minutesToHHMM(endMin) + ' es más corto que un bloque de ' + step + ' min.';
+  const color = cmd.color || (cmd.tipo === 'entorno' ? '#c9a76b' : '#4d85b5');
+  const base = cmd.title || (cmd.tipo === 'entorno' ? 'Entorno' : 'Bloque');
+  const days = cmd.weekdays.length ? cmd.weekdays : [L.dayIdx];
+  if (!tasksData[L.weekKey]) tasksData[L.weekKey] = [];
+  for (let i = 0; i < count; i++) {
+    const h1 = minutesToHHMM(startMin + i * step);
+    const h2 = minutesToHHMM(Math.min(1440, startMin + (i + 1) * step));
+    const nm = count > 1 ? base + ' ' + (i + 1) : base;
+    if (cmd.tipo === 'entorno') {
+      entornosData.push({ id: Date.now() + i, text: nm, color, hour: h1, hourEnd: h2, year: L.y, q: L.q, months: [L.localM], weeks: [L.localW], days });
+    } else {
+      days.forEach((dj, k) => tasksData[L.weekKey].push({ id: Date.now() + i * 10 + k, text: nm, done: false, day: dj, hour: h1, hourEnd: h2, color }));
     }
-
-    // Rango compacto: "9-11", "9:00-11:30"
-    const r2 = norm.match(/\b(\d{1,2})(?::(\d{1,2}))?\s*[-–]\s*(\d{1,2})(?::(\d{1,2}))?\b/);
-    if (r2) {
-        const s = parseSpanishClockParts(r2[1], r2[2], '');
-        const e = parseSpanishClockParts(r2[3], r2[4], '');
-        if (s && e) return { start: s, end: e };
-    }
-
-    // Hora simple: "a las 3", "3pm", "15:00", "3:30 de la tarde"
-    const r3 = norm.match(/\b(?:a\s+las?|de|desde|hasta)?\s*(\d{1,2})(?::(\d{1,2}))?\s*(am|pm|de la tarde|de la noche|de la mañana)?\b/i);
-    if (r3) {
-        const hour = parseInt(r3[1], 10);
-        if (hour >= 0 && hour <= 23) {
-            let mer = r3[3] || '';
-            // Heurística: si es 1–7 y no hay AM/PM, se asume tarde/noche (13:00–19:00)
-            if (!mer && hour >= 1 && hour <= 7) mer = 'pm';
-            const s = parseSpanishClockParts(r3[1], r3[2], mer);
-            if (s) return { start: s, end: null };
-        }
-    }
-
-    return null;
-}
-
-// =================================================================
-// PARSER MULTI-ITEM (varios a la vez en un mismo mensaje)
-// =================================================================
-function parseMultiItems(text, now) {
-    const todayISO = formatDateISO(now);
-    let baseDateStr = todayISO;
-    if (/\bpasado\s+mañana\b/i.test(text)) baseDateStr = addDaysToISO(todayISO, 2);
-    else if (/\bmañana\b/i.test(text)) baseDateStr = addDaysToISO(todayISO, 1);
-    else if (/\bayer\b/i.test(text)) baseDateStr = addDaysToISO(todayISO, -1);
-
-    const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
-    const mI = month1 - 1;
-    const wInfo = getWeekForDay(year, mI, dayNum);
-    if (!wInfo) throw new Error('Fecha fuera de rango.');
-    ensureYearTracked(year);
-
-    const tipo = /\bentorno/i.test(text) ? 'entorno' : 'accion';
-    const q = Math.floor(mI / 3);
-    const localM = mI % 3;
-    const wN = mI * 10 + wInfo.localW;
-    const tK = `${year}-${wN}`;
-    if (tipo !== 'entorno' && !tasksData[tK]) tasksData[tK] = [];
-
-    // Separadores comunes (NO dividimos por " a " para no romper "de 9 a 11")
-    const segments = text
-        .split(/\s*[,;]\s*|\s+y\s+(?=\S)|\s+también\s+|\s+luego\s+|\s+después\s+|\s+además\s+/i)
-        .map(s => s.trim())
-        .filter(s => s.length >= 2);
-
-    let created = 0;
-    const creados = [];
-
-    for (const seg of segments) {
-        const timeInfo = parseSingleTimeRange(seg, now);
-
-        // Color por nombre
-        let color = null;
-        let name = seg;
-        for (const cname of Object.keys(COLOR_PALETTE)) {
-            if (new RegExp('\\b' + cname + '\\b', 'i').test(seg)) {
-                color = COLOR_PALETTE[cname];
-                name = name.replace(new RegExp('\\b' + cname + '\\b', 'gi'), ' ');
-                break;
-            }
-        }
-
-        // Limpiar nombre
-        name = name
-            .replace(/\b(?:a\s+las?|de|desde|hasta)\s+\d{1,2}(?::\d{1,2})?\s*(?:am|pm|de la tarde|de la noche|de la mañana|h|hrs?)?\b/gi, '')
-            .replace(/\b\d{1,2}(?::\d{1,2})?\s*(?:am|pm|h|hrs?)?\b/gi, '')
-            .replace(/\b(añade|añadir|añademe|crea|crear|pon|poner|ponme|agrega|agregar|agregame|programa|programar|para|el|la|los|las|un|una|de|del)\b/gi, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-
-        // Sin hora ni nombre útil → probablemente es un separador de frase, saltar
-        if (!timeInfo && (!name || name.length < 2)) continue;
-        if (!name || name.length < 2) name = (tipo === 'entorno' ? 'Entorno' : 'Acción');
-
-        const finalColor = color || (tipo === 'entorno' ? '#c9a76b' : '#4d85b5');
-
-        if (tipo === 'entorno') {
-            entornosData.push({
-                id: Date.now() + created,
-                text: name,
-                color: finalColor,
-                hour: timeInfo ? timeInfo.start : null,
-                hourEnd: timeInfo ? timeInfo.end : null,
-                year, q,
-                months: [localM],
-                weeks: [wInfo.localW],
-                days: [wInfo.dayIdx]
-            });
-        } else {
-            tasksData[tK].push({
-                id: Date.now() + created,
-                text: name,
-                done: false,
-                day: wInfo.dayIdx,
-                hour: timeInfo ? timeInfo.start : null,
-                hourEnd: timeInfo ? timeInfo.end : null,
-                color: finalColor
-            });
-        }
-        created++;
-        creados.push(`${name}${timeInfo ? ` (${timeInfo.start}${timeInfo.end ? '-' + timeInfo.end : ''})` : ''}`);
-    }
-
-    if (created === 0) {
-        throw new Error('No pude reconocer ningún ítem. Prueba: "añade reunión a las 9 y gym a las 18".');
-    }
-
-    if (tipo === 'entorno') safeSetItem('wkEntornos', JSON.stringify(entornosData));
-    else safeSetItem('wkTasks', JSON.stringify(tasksData));
-    refreshCalendarAndBars();
-
-    return `✅ Creé ${created} ${tipo === 'entorno' ? 'entorno(s)' : 'acción(es)'} para ${formatNiceDate(baseDateStr)}:\n• ` + creados.join('\n• ');
-}
-// 3. Marcar acciones como completadas o pendientes
-function handleCompleteTask(data, userText, now) {
-  const norm = normalizeSearchStr(userText);
-  const markAsDone = !/\b(desmarca|no hecha|pendiente|incompleta)\b/.test(norm);
-  const keyword = extractSubjectKeyword(userText, data.titulo);
-
-  const todayISO = formatDateISO(now);
-  const [tY, tM1, tD] = todayISO.split('-').map(Number);
-  const todayW = getWeekForDay(tY, tM1 - 1, tD);
-  const todayKey = todayW ? `${tY}-${(tM1 - 1) * 10 + todayW.localW}` : '';
-
-  const allKeys = Object.keys(tasksData);
-  const orderedKeys = todayKey ? [todayKey, ...allKeys.filter(k => k !== todayKey)] : allKeys;
-
-  let updated = 0;
-  let lastTitle = '';
-
-  for (const key of orderedKeys) {
-    const list = tasksData[key] || [];
-    for (const t of list) {
-      if (key === todayKey && todayW && t.day !== todayW.dayIdx && keyword) continue;
-      if (t.done === markAsDone) continue;
-      if (keyword && !normalizeSearchStr(t.text).includes(keyword)) continue;
-
-      t.done = markAsDone;
-      updated++;
-      lastTitle = t.text;
-      if (keyword) break;
-    }
-    if (updated > 0 && keyword) break;
   }
-
-  if (updated === 0) {
-    return keyword
-      ? `No encontré ninguna acción pendiente con "${keyword}".`
-      : 'No encontré acciones pendientes para marcar.';
-  }
-
   safeSetItem('wkTasks', JSON.stringify(tasksData));
-  refreshCalendarAndBars();
-  return updated === 1
-    ? `Acción "${lastTitle}" marcada como ${markAsDone ? 'completada' : 'pendiente'}.`
-    : `Se marcaron ${updated} acciones como ${markAsDone ? 'completadas' : 'pendientes'}.`;
+  safeSetItem('wkEntornos', JSON.stringify(entornosData));
+  nlpRefresh();
+  return '✅ ' + count + ' bloques "' + base + '" (' + minutesToHHMM(startMin) + '–' + minutesToHHMM(endMin) + ', ' + step + ' min c/u) para ' + nlpPrettyDate(cmd.dateISO, now) + '.';
 }
 
-// 4. Eliminar acciones y/o entornos (por fecha puntual, día de la semana o nombre)
-function handleDeleteSchedule(data, userText, now) {
-  const norm = normalizeSearchStr(userText);
-  const weekdays = extractWeekdaysFromText(userText);
-  const targetThisMonth = /\b(este mes|mes actual)\b/.test(norm) || data.alcance === 'mes';
-
-  const mentionsTask = /\b(accion|acciones|tarea|tareas)\b/.test(norm);
-  const mentionsEntorno = /\b(entorno|entornos)\b/.test(norm);
-  const mentionsEverything = /\b(todo|todos|todas|cualquier|cualesquiera|ambos|ambas|actividades|eventos)\b/.test(norm);
-
-  let deleteTasks = mentionsTask || (!mentionsEntorno && (mentionsEverything || String(data.tipo || '').toLowerCase() !== 'entorno'));
-  let deleteEntornos = mentionsEntorno || (!mentionsTask && (mentionsEverything || String(data.tipo || '').toLowerCase() === 'entorno'));
-  if (mentionsTask && mentionsEntorno) {
-    deleteTasks = true;
-    deleteEntornos = true;
-  }
-
-  const todayISO = formatDateISO(now);
-  const hasExplicitDateInText = /\b(hoy|manana|ayer|\d{1,2}\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})\b/.test(norm);
-  let targetDateISO = null;
-  if (/\bhoy\b/.test(norm)) targetDateISO = todayISO;
-  else if (/\bmanana\b/.test(norm)) targetDateISO = addDaysToISO(todayISO, 1);
-  else if (/\bayer\b/.test(norm)) targetDateISO = addDaysToISO(todayISO, -1);
-  else if (hasExplicitDateInText && data.fecha) targetDateISO = normalizeAiDate(data.fecha, now);
-
-  let dateInfo = null;
-  if (targetDateISO) {
-    const [dY, dM1, dD] = targetDateISO.split('-').map(Number);
-    const dMI = dM1 - 1;
-    const dW = getWeekForDay(dY, dMI, dD);
-    if (dW) {
-      dateInfo = {
-        year: dY, q: Math.floor(dMI / 3), localM: dMI % 3,
-        localW: dW.localW, dayIdx: dW.dayIdx, taskKey: `${dY}-${dMI * 10 + dW.localW}`
-      };
+function nlpFreeGaps(items, fromMin, toMin) {
+  const iv = [];
+  items.forEach(it => {
+    if (it.hour) {
+      const a = hhmmToMinutes(it.hour);
+      const b = it.end ? hhmmToMinutes(it.end) : a + 60;
+      if (b > a) iv.push([a, b]);
     }
+  });
+  iv.sort((x, y) => x[0] - y[0]);
+  const gaps = [];
+  let cur = fromMin;
+  for (const seg of iv) {
+    if (seg[0] > cur) gaps.push([cur, seg[0]]);
+    cur = Math.max(cur, seg[1]);
   }
-
-  let deletedTasks = 0;
-  let affectedEntornos = 0;
-
-  let keyword = '';
-  try { keyword = extractSubjectKeyword(userText, data.titulo); } catch(e) {}
-
-  // PROTECCIÓN 1: Comprobar que la lista existe y es un array antes de contar
-  if (deleteTasks && tasksData) {
-    for (const key of Object.keys(tasksData)) {
-      if (dateInfo && key !== dateInfo.taskKey) continue;
-      if (!Array.isArray(tasksData[key])) continue; 
-      
-      const before = tasksData[key].length;
-      tasksData[key] = tasksData[key].filter(t => {
-        if (dateInfo && t.day !== dateInfo.dayIdx) return true;
-        if (weekdays.length > 0 && !weekdays.includes(t.day)) return true;
-        if (keyword && !normalizeSearchStr(t.text || '').includes(keyword)) return true;
-        return false;
-      });
-      deletedTasks += (before - tasksData[key].length);
-    }
-    if (deletedTasks > 0) safeSetItem('wkTasks', JSON.stringify(tasksData));
-  }
-
-  // PROTECCIÓN 2: Comprobar que los entornos son un array
-  if (deleteEntornos && Array.isArray(entornosData)) {
-    const targetYear = now.getFullYear();
-    const targetQ = Math.floor(now.getMonth() / 3);
-    const targetLocalM = now.getMonth() % 3;
-    const nextEntornos = [];
-    let seq = 1;
-
-    for (const e of entornosData) {
-      if (!e) continue;
-      const nameMatches = !keyword || normalizeSearchStr(e.text || '').includes(keyword);
-      if (!nameMatches) { nextEntornos.push(e); continue; }
-
-      // Caso A: Eliminar de un día específico
-      if (dateInfo) {
-        const eMonths = Array.isArray(e.months) ? e.months : [];
-        const eWeeks = Array.isArray(e.weeks) ? e.weeks : [];
-        const eDays = Array.isArray(e.days) ? e.days : [];
-
-        const appliesToDate = e.year === dateInfo.year && e.q === dateInfo.q &&
-          eMonths.includes(dateInfo.localM) && eWeeks.includes(dateInfo.localW) && eDays.includes(dateInfo.dayIdx);
-
-        if (!appliesToDate) { nextEntornos.push(e); continue; }
-
-        affectedEntornos++;
-        for (const m of eMonths) {
-          if (m !== dateInfo.localM) nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [m] });
-        }
-        for (const w of eWeeks) {
-          if (w !== dateInfo.localW) nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [dateInfo.localM], weeks: [w] });
-        }
-        const remainingDays = eDays.filter(d => d !== dateInfo.dayIdx);
-        if (remainingDays.length > 0) {
-          nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [dateInfo.localM], weeks: [dateInfo.localW], days: remainingDays });
-        }
-        continue;
-      }
-
-      // Caso B: Eliminar por mes o días de la semana
-      const monthMatches = !targetThisMonth || (e.year === targetYear && e.q === targetQ && (Array.isArray(e.months) ? e.months.includes(targetLocalM) : false));
-      if (!monthMatches) { nextEntornos.push(e); continue; }
-
-      if (weekdays.length > 0) {
-        const eDays = Array.isArray(e.days) ? e.days : [];
-        const hasTargetDay = eDays.some(d => weekdays.includes(d));
-        if (!hasTargetDay) { nextEntornos.push(e); continue; }
-        affectedEntornos++;
-        const remainingDays = eDays.filter(d => !weekdays.includes(d));
-
-        if (targetThisMonth && e.months && e.months.length > 1) {
-          nextEntornos.push({ ...e, months: e.months.filter(m => m !== targetLocalM) });
-          if (remainingDays.length > 0) nextEntornos.push({ ...e, id: Date.now() + (seq++), months: [targetLocalM], days: remainingDays });
-        } else if (remainingDays.length > 0) {
-          nextEntornos.push({ ...e, days: remainingDays });
-        }
-      } else {
-        affectedEntornos++;
-      }
-    }
-
-    if (affectedEntornos > 0) {
-      entornosData = nextEntornos;
-      safeSetItem('wkEntornos', JSON.stringify(entornosData));
-    }
-  }
-
-  if (deletedTasks === 0 && affectedEntornos === 0) {
-    return 'No encontré acciones ni entornos que coincidan para eliminar.';
-  }
-
-  try { refreshCalendarAndBars(); } catch(e) { console.error("Error al actualizar:", e); }
-const partes = [];
-if (deletedTasks > 0) partes.push(`${deletedTasks} acción(es)`);
-if (affectedEntornos > 0) partes.push(`${affectedEntornos} entorno(s)`);
-return `Hecho. He eliminado ${partes.join(' y ')}.`;
+  if (cur < toMin) gaps.push([cur, toMin]);
+  return gaps.filter(g => g[1] - g[0] >= 30);
 }
 
-// 6. Añadir / escribir una nota en un día concreto
-function handleAddNote(data, userText, now) {
-    const norm = normalizeSearchStr(userText);
-    let targetDateISO = formatDateISO(now);
-
-    if (/\bpasado\s+mañana\b/.test(norm)) targetDateISO = addDaysToISO(targetDateISO, 2);
-    else if (/\bmañana\b/.test(norm))      targetDateISO = addDaysToISO(targetDateISO, 1);
-    else if (/\bayer\b/.test(norm))        targetDateISO = addDaysToISO(targetDateISO, -1);
-    else if (data && data.fecha)           targetDateISO = normalizeAiDate(data.fecha, now);
-
-    let content = '';
-    const colonIndex = userText.indexOf(':');
-
-    if (colonIndex !== -1) {
-        // "anota: comprar pan"
-        content = userText.substring(colonIndex + 1).trim();
-    } else if (data && typeof data.contenidoNota === 'string' && data.contenidoNota.trim()) {
-        content = data.contenidoNota.trim();
-    } else {
-        // "anota comprar pan para mañana" (sin dos puntos)
-        content = userText
-            .replace(/^\s*(?:añade|añadir|anota|anotar|apunta|apuntar|crea|crear|pon|poner|una|un|la|el)\s+/i, '')
-            .replace(/\b(?:para|en|de|del|el|la)\s+(?:hoy|mañana|pasado\s+mañana|ayer)\b/gi, '')
-            .replace(/^\s*(?:nota|notas|notita|apunte|apuntes)\s*[:,-]?\s*/i, '')
-            .trim();
-    }
-
-    if (!content) return 'No entendí qué texto anotar. Prueba: "anota: comprar pan" o "añade nota para mañana: llamar al médico".';
-
-    const block = escapeHtml(content).replace(/\n/g, '<br>');
-    const existing = notesData[targetDateISO] || '';
-    notesData[targetDateISO] = existing.trim() !== ''
-        ? existing + '<br><br>' + block
-        : block;
-
-    scheduleNotesSave();
-    try {
-        const m = document.getElementById('notes-mode');
-        const p = document.getElementById('notes-date-picker');
-        if (m && p && m.value === 'date' && p.value === targetDateISO) loadNoteForPicker();
-    } catch (e) {}
-    if (typeof refreshCalendarAndBars === 'function') { try { refreshCalendarAndBars(); } catch(e) {} }
-
-    return `📝 Listo. Nota añadida a ${formatNiceDate(targetDateISO)}.`;
-}
-function formatNiceTime(hhmm) {
-  if (!hhmm || !hhmm.includes(':')) return hhmm;
-  let [h, m] = hhmm.split(':');
-  h = parseInt(h, 10);
-  const ampm = h >= 12 ? 'pm' : 'am';
-  h = h % 12 || 12;
-  return `${h}:${m} ${ampm}`;
-}
-
-function formatNiceDate(iso) {
-  if (!iso) return 'el día indicado';
-  const today = formatDateISO(new Date());
-  const tomorrow = addDaysToISO(today, 1);
-  if (iso === today) return 'hoy';
-  if (iso === tomorrow) return 'mañana';
-  const [y, m, d] = iso.split('-').map(Number);
-  return `el ${d} de ${meses[m-1]}`;
-}
-// 7. Responder preguntas sobre tiempo o tareas
-function handleQuestion(data, userText, now) {
-    const norm = normalizeSearchStr(userText);
-    let response = '';
-
-    // --- Detectar día objetivo ---
-    let targetISO = formatDateISO(now);
-    let dayLabel = 'hoy';
-    if (/\bpasado\s+mañana\b/.test(norm)) { targetISO = addDaysToISO(targetISO, 2); dayLabel = 'pasado mañana'; }
-    else if (/\bmañana\b/.test(norm))       { targetISO = addDaysToISO(targetISO, 1); dayLabel = 'mañana'; }
-    else if (/\bayer\b/.test(norm))         { targetISO = addDaysToISO(targetISO, -1); dayLabel = 'ayer'; }
-
-    const [tY, tM1, tD] = targetISO.split('-').map(Number);
-    const tMI = tM1 - 1;
-    const wInfo = getWeekForDay(tY, tMI, tD);
-
-    // --- Filtro de contenido ---
-    const wantsNotes = /\bnota|notas|apunte\b/.test(norm) && !/accion|entorno/.test(norm);
-    const wantsActions = /\baccion|acciones|tarea|tareas\b/.test(norm) && !/nota|entorno/.test(norm);
-    const wantsEntornos = /\bentorno|entornos\b/.test(norm) && !/nota|accion/.test(norm);
-    const wantsAll = !wantsNotes && !wantsActions && !wantsEntornos;
-
-    // --- Tiempo restante ---
-    if (/\bcuanto tiempo|cuanto falta|cuanto dispongo|cuanto queda|tiempo libre|huecos\b/.test(norm)) {
-        let type = 'hoy';
-        if (/\bsemana\b/.test(norm)) type = 'semana';
-        else if (/\bmes\b/.test(norm)) type = 'mes';
-        else if (/\btrimestre\b/.test(norm)) type = 'trimestre';
-
-        if (type === 'hoy') {
-            const eD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
-            const diff = eD - now;
-            response += `⏳ Te quedan ${Math.floor(diff / 3600000)}h ${Math.floor((diff % 3600000) / 60000)}m de hoy.\n\n`;
-        } else if (type === 'semana') {
-            const dW = now.getDay();
-            response += `⏳ Quedan ${dW === 0 ? 0 : 7 - dW} días para acabar la semana.\n\n`;
-        } else if (type === 'mes') {
-            const eM = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-            response += `⏳ Quedan ${eM.getDate() - now.getDate()} días para acabar el mes.\n\n`;
-        } else {
-            const eQ = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3 + 3, 0);
-            response += `⏳ Quedan ${Math.floor((eQ - now) / 86400000)} días para acabar el trimestre.\n\n`;
-        }
-    }
-
-    if (!wInfo) { response += 'Fecha fuera de rango.'; return response.trim(); }
-
-    // --- Agenda ---
-    const wN = tMI * 10 + wInfo.localW;
-    const tK = `${tY}-${wN}`;
-    const acts = (tasksData[tK] || []).filter(t => getTaskDay(t) === wInfo.dayIdx);
-    const ents = entornosData.filter(e =>
-        e.year === tY && e.q === Math.floor(tMI / 3) &&
-        e.months.includes(tMI % 3) &&
-        e.weeks.includes(wInfo.localW) &&
-        e.days.includes(wInfo.dayIdx)
-    );
-
-    const notes = notesData[targetISO] || '';
-    const notesText = (() => {
-        if (!notes.trim()) return '';
-        const tmp = document.createElement('div');
-        tmp.innerHTML = notes;
-        return (tmp.textContent || '').trim();
-    })();
-
-    const hasAny = acts.length || ents.length || notesText.length;
-    if (!hasAny) {
-        return (response + `📭 No tienes nada anotado para ${dayLabel} (${targetISO}).`).trim();
-    }
-
-    response += `📅 Agenda de ${dayLabel} (${targetISO}):\n`;
-
-    if ((wantsAll || wantsActions) && acts.length > 0) {
-        response += `\n📌 Acciones (${acts.length}):\n` + acts.map(a => {
-            const hora = a.hour ? ` ${a.hour}${a.hourEnd ? '-' + a.hourEnd : ''}` : '';
-            const chk = a.done ? '✓ ' : '○ ';
-            return `${chk}${a.text}${hora}`;
-        }).join('\n') + '\n';
-    }
-
-    if ((wantsAll || wantsEntornos) && ents.length > 0) {
-        response += `\n📆 Entornos (${ents.length}):\n` + ents.map(e => {
-            const hora = e.hour ? ` ${e.hour}${e.hourEnd ? '-' + e.hourEnd : ''}` : '';
-            return `• ${e.text}${hora}`;
-        }).join('\n') + '\n';
-    }
-
-    if ((wantsAll || wantsNotes) && notesText) {
-        const preview = notesText.length > 200 ? notesText.substring(0, 200) + '…' : notesText;
-        response += `\n📝 Notas:\n${preview}\n<a href="#" onclick="openNotesForDate('${targetISO}'); return false;" style="color:var(--accent); text-decoration:underline; font-weight:bold;">[Abrir nota completa]</a>`;
-    }
-
-    return response.trim();
-}
-// 5. Control rápido de temporizadores
-function handleTimerCommand(data, userText) { 
-  const norm = normalizeSearchStr(userText);
-  const action = /\b(deten|detener|para|parar|pausa|pausar|stop)\b/.test(norm)
-    ? 'detener'
-    : (/\b(busca|buscar|muestra|mostrar|oculta|oculto|abre|abrir)\b/.test(norm) ? 'buscar' : 'iniciar');
-
-  const timerName = normalizeSearchStr(userText)
-    .replace(/\b(inicia|iniciar|arranca|pon|deten|detener|para|parar|pausa|pausar|busca|buscar|muestra|mostrar|abre|abrir|el|la|los|las|un|una|de|del|temporizador|temporizadores|timer|timers|oculto|ocultos)\b/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (typeof window.aiControlTimer === 'function') {
-    return window.aiControlTimer({ action, timerName });
+function nlpExecQuery(cmd, now) {
+  const L = nlpLoc(cmd.dateISO);
+  if (!L) return 'Esa fecha no existe.';
+  const items = [];
+  entornosData.forEach(e => {
+    if (e.year === L.y && e.q === L.q && e.months.includes(L.localM) && e.weeks.includes(L.localW) && e.days.includes(L.dayIdx))
+      items.push({ t: 'entorno', text: e.text, hour: e.hour, end: e.hourEnd, color: e.color });
+  });
+  (tasksData[L.weekKey] || []).forEach(t => {
+    if (getTaskDay(t) === L.dayIdx) items.push({ t: 'accion', text: t.text, hour: t.hour, end: t.hourEnd, color: t.color, done: t.done });
+  });
+  items.sort((a, b) => hhmmToMinutes(a.hour || '99:99') - hhmmToMinutes(b.hour || '99:99'));
+  const pretty = nlpPrettyDate(cmd.dateISO, now);
+  if (!items.length) {
+    const note = ((typeof notesData !== 'undefined' && notesData[cmd.dateISO]) || '').trim();
+    return 'No tienes nada programado para ' + pretty + '.' + (note ? '\n📝 Sí hay una nota guardada ese día.' : '');
   }
-
-  return `Comando de temporizador detectado (${action}${timerName ? `: "${timerName}"` : ''}), pendiente de conectar con las funciones de temporizadores de tu app.`;
-}
-window.openNotesForDate = function(dateStr) {
-  // 1. Cerramos el modal de la IA
-  if (typeof closeModal === 'function') {
-    closeModal();
-  }
-
-  // 2. Abrimos el modal de Notas
-  if (typeof openNotesModal === 'function') {
-    openNotesModal();
-  }
-
-  // 3. Le decimos que cargue la fecha exacta que tocamos
-  setTimeout(() => {
-    const modeSel = document.getElementById('notes-mode');
-    const picker = document.getElementById('notes-date-picker');
-    if (modeSel && picker) {
-      modeSel.value = 'date';
-      picker.value = dateStr;
-      if (typeof toggleNotesMode === 'function') {
-        toggleNotesMode();
-      }
-    }
-  }, 150);
-};
-function applyParsedSchedule(data, userText) {
-  const now = new Date();
-  const intent = detectAiIntent(data, userText);
-
-  if (intent === 'dividir_dia')  return handleDivideDay(data, userText, now);
-  if (intent === 'mover')        return handleMoveSchedule(data, userText, now);
-  if (intent === 'completar')    return handleCompleteTask(data, userText, now);
-  // AQUÍ ESTÁ LA RUTA HACIA ELIMINAR
-  if (intent === 'eliminar')     return handleDeleteSchedule(data, userText, now);
-  if (intent === 'temporizador') return handleTimerCommand(data, userText);
-  if (intent === 'nota')         return handleAddNote(data, userText, now);
-  if (intent === 'pregunta')     return handleQuestion(data, userText, now);
-
-  // --- CREACIÓN POR DEFECTO (Si no es ninguna de las anteriores) ---
-  const todayISO = formatDateISO(now);
-  const fallback = extractFallbackFromPrompt(userText, now);
-
-  const mentionsNowOrToday = /\b(hoy|ahora|a partir de ahora|desde ahora|en este momento|ya)\b/i.test(userText)
-    && !/\bmañana\b/i.test(userText);
-
-  const baseDateStr = mentionsNowOrToday ? todayISO : normalizeAiDate(data.fecha, now);
-  const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
-  const mI = month1 - 1;
-
-  const wInfo = getWeekForDay(year, mI, dayNum);
-  if (!wInfo) throw new Error("Fecha fuera de rango válido.");
-
-  ensureYearTracked(year);
-
- const tipo = String(data.tipo || '').toLowerCase().includes('entorno') ? 'entorno' : 'accion';
-let titulo = (data.titulo || '').trim();
-
-if (!titulo) {
-  // Acepta "llamada", "llama", "nombre", etc.
-  const namedMatch = userText.match(/\b(?:llamad[oa]s?|llama|que\s+se\s+llame|por\s+nombre)\s*[,:]?\s*["']?([^"']+?)["']?(?:\s+(?:en|de|para|color|cada|a\s+p artir|hasta|desde)\b|$)/i);
-  if (namedMatch) {
-    titulo = namedMatch[1].trim();
-  } else {
-    // 2. Si no usó "llamado", limpiamos los verbos, horas y colores para adivinar el nombre
-    let tempTitle = userText;
-    tempTitle = tempTitle.replace(/\b(crea|crear|añade|anade|pon|ponme|una|un|accion|acción|entorno|tarea)\b/gi, ' ');
-    tempTitle = tempTitle.replace(/\b(desde|ahora|hasta|a|las|en|para|mañana|hoy|pasado|color|de|del)\b/gi, ' ');
-    
-    // Limpiar nombres de colores
-    Object.keys(COLOR_PALETTE).forEach(c => { tempTitle = tempTitle.replace(new RegExp('\\b' + c + '\\b', 'gi'), ' '); });
-    // Limpiar horas y números
-    tempTitle = tempTitle.replace(/\b\d{1,2}(:\d{2})?\s*(am|pm|h)?\b/gi, ' ');
-    
-    tempTitle = tempTitle.replace(/\s+/g, ' ').trim();
-    
-    // Si queda un nombre lógico, lo usamos. Si no, el genérico.
-    titulo = tempTitle.length > 2 ? tempTitle : (tipo === 'entorno' ? 'Entorno' : 'Acción');
-  }
+  let out = '📅 ' + pretty + ':\n';
+  let doneCount = 0;
+  items.forEach(it => {
+    const time = it.hour ? '🕐 ' + it.hour + (it.end ? '–' + it.end : '') + ' ' : '';
+    const tag = it.t === 'entorno' ? '🏷️' : (it.done ? '✅' : '⬜');
+    if (it.done) doneCount++;
+    const cname = COLOR_NAMES[it.color] || '';
+    out += tag + ' ' + time + it.text + (cname ? ' (' + cname + ')' : '') + '\n';
+  });
+  out += '— ' + items.length + ' elemento(s), ' + doneCount + ' completado(s).';
+  const gaps = nlpFreeGaps(items, 8 * 60, 22 * 60);
+  if (gaps.length) out += '\n⏳ Huecos libres: ' + gaps.map(g => minutesToHHMM(g[0]) + '–' + minutesToHHMM(g[1])).join(', ');
+  return out;
 }
 
-  const horaInicio = fallback.startHHMM || normalizeAiTime(data.horaInicio);
-  let horaFin = fallback.endHHMM || normalizeAiTime(data.horaFin);
-
-  const duracion = fallback.durationMins > 0
-    ? fallback.durationMins
-    : (Number(data.duracionMinutos) > 0 ? Number(data.duracionMinutos) : 0);
-
-  if (horaInicio && !horaFin && duracion > 0) {
-    horaFin = addMinutesToHHMM(horaInicio, duracion);
-  }
-
-  const color = resolveAiColor(data.color, tipo, userText);
-
-  if (tipo === 'entorno') {
-    const q = Math.floor(mI / 3);
-    const localM = mI % 3;
-
-    const weekdayMatches = userText.match(/\b(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\b/gi) || [];
-    const hasMultiDayIntent = /\b(todos los|todas las|toda la|todo el|cada|semanal|mensual|trimestre|entre semana|fines de semana|varios d[ií]as|diario|diariamente)\b/i.test(userText)
-      || weekdayMatches.length > 1;
-
-    const alcance = hasMultiDayIntent ? (data.alcance || 'mes') : 'dia';
-    const targetMonths = alcance === 'trimestre' ? [0, 1, 2] : [localM];
-    const targetWeeks = (alcance === 'mes' || alcance === 'trimestre') ? [0, 1, 2, 3, 4, 5] : [wInfo.localW];
-    const validDays = Array.isArray(data.diasSemana)
-      ? data.diasSemana.map(Number).filter(d => !isNaN(d) && d >= 0 && d <= 6)
-      : [];
-    const targetDays = (hasMultiDayIntent && validDays.length > 0) ? validDays : [wInfo.dayIdx];
-
-    entornosData.push({
-      id: Date.now(),
-      text: titulo,
-      color,
-      hour: horaInicio,
-      hourEnd: horaFin,
-      year,
-      q,
-      months: targetMonths,
-      weeks: targetWeeks,
-      days: targetDays
-    });
-    safeSetItem('wkEntornos', JSON.stringify(entornosData));
-  } else {
-    const wN = mI * 10 + wInfo.localW;
-    const tK = `${year}-${wN}`;
-    if (!tasksData[tK]) tasksData[tK] = [];
-    tasksData[tK].push({
-      id: Date.now(),
-      text: titulo,
-      done: false,
-      day: wInfo.dayIdx,
-      hour: horaInicio,
-      hourEnd: horaFin,
-      color
-    });
+function nlpExecMatch(cmd, now, mode) {
+  const L = nlpLoc(cmd.dateISO);
+  if (!L) return 'Esa fecha no existe.';
+  const kw = nlpFold(cmd.searchTitle || '').str.trim();
+  const pendOnly = /\bpendientes?\b|\bsin completar\b|\bno completadas?\b/.test(nlpFold(cmd.raw).str);
+  const wT = tasksData[L.weekKey] || [];
+  const matchT = t => getTaskDay(t) === L.dayIdx
+    && (!kw || nlpFold(t.text).str.includes(kw))
+    && (!cmd.start || t.hour === cmd.start)
+    && (mode !== 'complete' || !t.done);
+  const targets = wT.filter(matchT);
+  const eTargets = entornosData.filter(e => e.year === L.y && e.q === L.q
+    && e.months.includes(L.localM) && e.weeks.includes(L.localW) && e.days.includes(L.dayIdx)
+    && (!kw || nlpFold(e.text).str.includes(kw))
+    && (!cmd.start || e.hour === cmd.start));
+  const total = targets.length + eTargets.length;
+  if (!total) return 'No encontré nada que ' + (mode === 'complete' ? 'marcar' : 'eliminar') + (kw ? ' para "' + cmd.searchTitle + '"' : '') + ' el ' + nlpPrettyDate(cmd.dateISO, now) + '.';
+  const names = targets.map(t => t.text).concat(eTargets.map(e => e.text));
+  if (mode === 'delete' && !confirm('¿Eliminar ' + total + ' elemento(s) del ' + nlpPrettyDate(cmd.dateISO, now) + '?\n\n' + names.join(', '))) return 'Cancelado.';
+  if (mode === 'complete') {
+    targets.forEach(t => { t.done = true; });
     safeSetItem('wkTasks', JSON.stringify(tasksData));
+    nlpRefresh();
+    return '✅ Completada(s): ' + names.join(', ') + '.';
   }
-    // Guardar el último elemento creado para poder cambiarle el color después
-lastCreatedItem = tipo === 'entorno' 
-    ? entornosData[entornosData.length - 1] 
-    : tasksData[Object.keys(tasksData).find(k => k.startsWith(String(year)))][tasksData[Object.keys(tasksData).find(k => k.startsWith(String(year)))].length - 1];
-
-// (esta línea ya existe, asegúrate de que tu variable se llame así, o usa el try/catch que pusimos)
-  refreshCalendarAndBars();
-
-const rango = horaInicio ? (horaFin ? `${formatNiceTime(horaInicio)} - ${formatNiceTime(horaFin)}` : formatNiceTime(horaInicio)) : 'Todo el día';
-return `Listo. He creado ${tipo === 'entorno' ? 'el entorno' : 'la acción'} "${titulo}" (${rango}) para ${formatNiceDate(baseDateStr)}.`;
+  const ids = new Set(targets.map(t => t.id));
+  tasksData[L.weekKey] = wT.filter(t => !ids.has(t.id));
+  const eids = new Set(eTargets.map(e => e.id));
+  entornosData = entornosData.filter(e => !eids.has(e.id));
+  safeSetItem('wkTasks', JSON.stringify(tasksData));
+  safeSetItem('wkEntornos', JSON.stringify(entornosData));
+  nlpRefresh();
+  return '🗑️ Eliminado(s): ' + names.join(', ') + '.';
 }
-function handleLocalBulkCreation(userText) {
-    const now = new Date();
-    const todayISO = formatDateISO(now);
-    const [year, month1, dayNum] = todayISO.split('-').map(Number);
-    const mI = month1 - 1;
-    const wInfo = getWeekForDay(year, mI, dayNum);
-    if (!wInfo) return "Error: fecha fuera de rango.";
 
-    const isEntorno = /entorno/i.test(userText);
-    // Quitamos la palabra "crea entorno(s):" del principio
-    const itemsStr = userText.replace(/crea\s+(entornos?|acciones?):?/i, '');
-    const items = itemsStr.split(',').map(s => s.trim()).filter(Boolean);
-
-    let createdCount = 0;
-
-    items.forEach(item => {
-        // Regex para leer: "Nombre (color) 10:00 11:00" o "Nombre color 10:00 a 11:00"
-        let match = item.match(/([^(]+)(?:\(([^)]+)\))?\s*(\d{1,2}:\d{2})?\s*(?:a|-|hasta)?\s*(\d{1,2}:\d{2})?/i);
-        if (!match) return;
-
-        let name = match[1].trim();
-        let colorStr = match[2] ? match[2].trim().toLowerCase() : '';
-        let horaInicio = match[3] || null;
-        let horaFin = match[4] || null;
-
-        // Si no puso el color entre paréntesis, intentamos buscarlo en el nombre
-        if (!colorStr) {
-            for (let c in COLOR_PALETTE) {
-                if (name.toLowerCase().includes(c)) {
-                    colorStr = c;
-                    name = name.replace(new RegExp(c, 'gi'), '').trim();
-                    break;
-                }
-            }
-        }
-
-        // Asignamos el color hexadecimal
-        let color = COLOR_PALETTE[colorStr] || (isEntorno ? '#c9a76b' : '#4d85b5');
-        if (!name) name = isEntorno ? 'Entorno' : 'Acción';
-
-        if (isEntorno) {
-            entornosData.push({
-                id: Date.now() + createdCount,
-                text: name,
-                color,
-                hour: horaInicio,
-                hourEnd: horaFin,
-                year,
-                q: Math.floor(mI / 3),
-                months: [mI % 3],
-                weeks: [wInfo.localW],
-                days: [wInfo.dayIdx]
-            });
-        } else {
-            const wN = mI * 10 + wInfo.localW;
-            const tK = `${year}-${wN}`;
-            if (!tasksData[tK]) tasksData[tK] = [];
-            tasksData[tK].push({
-                id: Date.now() + createdCount,
-                text: name,
-                done: false,
-                day: wInfo.dayIdx,
-                hour: horaInicio,
-                hourEnd: horaFin,
-                color
-            });
-        }
-        createdCount++;
-    });
-
-    if (createdCount === 0) return "No entendí el formato. Usa: Nombre (color) 10:00 11:00, separado por comas.";
-
-    if (isEntorno) safeSetItem('wkEntornos', JSON.stringify(entornosData));
-    else safeSetItem('wkTasks', JSON.stringify(tasksData));
-
-    refreshCalendarAndBars();
-    return `Se crearon ${createdCount} ${isEntorno ? 'entornos' : 'acciones'} al instante. ⚡`;
+function nlpExecMove(cmd, now) {
+  const src = nlpLoc(cmd.dateISO);
+  const dst = nlpLoc(cmd.destDateISO || cmd.dateISO);
+  if (!src || !dst) return 'Fecha fuera de rango.';
+  ensureYearTracked(dst.y);
+  const kw = nlpFold(cmd.searchTitle || '').str.trim();
+  const moved = [];
+  const wT = tasksData[src.weekKey] || [];
+  const matchT = t => getTaskDay(t) === src.dayIdx
+    && (!kw || nlpFold(t.text).str.includes(kw))
+    && (!cmd.start || t.hour === cmd.start);
+  const keep = [];
+  if (!tasksData[dst.weekKey]) tasksData[dst.weekKey] = [];
+  wT.forEach(t => {
+    if (matchT(t)) {
+      const dur = diffMinutesHHMM(t.hour, t.hourEnd);
+      t.day = dst.dayIdx;
+      if (cmd.destTime) {
+        t.hour = cmd.destTime;
+        if (dur > 0) t.hourEnd = addMinutesToHHMM(hhmmToMinutes(cmd.destTime), dur);
+      }
+      tasksData[dst.weekKey].push(t);
+      moved.push(t.text);
+    } else keep.push(t);
+  });
+  tasksData[src.weekKey] = keep;
+  entornosData.forEach(e => {
+    const is = e.year === src.y && e.q === src.q
+      && e.months.includes(src.localM) && e.weeks.includes(src.localW) && e.days.includes(src.dayIdx)
+      && (!kw || nlpFold(e.text).str.includes(kw))
+      && (!cmd.start || e.hour === cmd.start);
+    if (is) {
+      const dur = diffMinutesHHMM(e.hour, e.hourEnd);
+      const nh = cmd.destTime || e.hour;
+      const ne = dur > 0 ? addMinutesToHHMM(hhmmToMinutes(nh), dur) : e.hourEnd;
+      if (src.weekKey === dst.weekKey && src.dayIdx === dst.dayIdx) { e.hour = nh; e.hourEnd = ne; }
+      else entornosData.push(Object.assign({}, e, { id: Date.now() + moved.length, hour: nh, hourEnd: ne, year: dst.y, q: dst.q, months: [dst.localM], weeks: [dst.localW], days: [dst.dayIdx] }));
+      moved.push(e.text);
+    }
+  });
+  safeSetItem('wkTasks', JSON.stringify(tasksData));
+  safeSetItem('wkEntornos', JSON.stringify(entornosData));
+  nlpRefresh();
+  if (!moved.length) return 'No encontré elementos que coincidan para mover. Dime el nombre o la hora exacta.';
+  return '🔀 Movido(s) ' + moved.length + ': ' + moved.slice(0, 5).join(', ') + (moved.length > 5 ? '…' : '') + ' → ' + nlpPrettyDate(cmd.destDateISO || cmd.dateISO, now) + (cmd.destTime ? ' a las ' + cmd.destTime : '') + '.';
 }
+
+function nlpExecNote(cmd, now) {
+  const stamp = '[' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ']';
+  const body = cmd.title || cmd.raw;
+  notesData[cmd.dateISO] = ((notesData[cmd.dateISO] || '') + '<div>' + stamp + ' ' + escapeHtml(body) + '</div>').trim();
+  if (typeof scheduleNotesSave === 'function') scheduleNotesSave();
+  else safeSetItem('wkNotes', JSON.stringify(notesData));
+  return '📝 Nota guardada para ' + nlpPrettyDate(cmd.dateISO, now) + '.';
+}
+
+function nlpExecTimer(cmd, now) {
+  const dur = cmd.durationMin || (cmd.start && cmd.end ? hhmmToMinutes(cmd.end) - hhmmToMinutes(cmd.start) : 0);
+  const name = cmd.title || 'Timer';
+  const ms = dur > 0 ? dur * 60000 : 0;
+  const used = timersList.map(t => t.color);
+  const color = cmd.color || TIMER_PALETTE.find(c => !used.includes(c)) || TIMER_PALETTE[0];
+  timersList.push({
+    id: 't_' + Date.now(), name,
+    tMode: ms > 0 ? 'down' : 'up', tRunning: false, tRef: 0,
+    tAcc: ms > 0 ? ms : 0, setMs: ms,
+    inputH: ms > 0 ? Math.floor(dur / 60) : '', inputM: ms > 0 ? dur % 60 : '',
+    color, hidden: false
+  });
+  saveTimersState();
+  renderTimersUI();
+  return '⏱️ Temporizador "' + name + '" creado' + (dur ? ' de ' + formatClock(ms) : '') + '.';
+}
+
+function nlpHelpText() {
+  return 'Esto es lo que puedo hacer:\n\n• Crear: "crea entorno Estudio mañana de 8 a 10 color verde"\n• Acciones: "añade acción Gimnasio lunes y viernes a las 7"\n• Dividir: "divide hoy en bloques de 2 horas llamados Trabajo" o "crea 3 entornos de 90 min cada uno a partir de las 9"\n• Consultar: "¿qué tengo hoy?", "mi agenda del lunes", "huecos libres mañana"\n• Completar: "completa Estudio" · Eliminar: "borra Gimnasio" (pide confirmación)\n• Mover: "mueve Reunión de hoy a las 10 a mañana a las 12"\n• Notas: "nota comprar leche mañana"\n• Timer: "timer Enfoque 25 minutos"';
+}
+
+function nlpExecute(cmd, now) {
+  now = now || new Date();
+  switch (cmd.intent) {
+    case 'help': return nlpHelpText();
+    case 'query': return nlpExecQuery(cmd, now);
+    case 'create': return cmd.divide ? nlpExecDivide(cmd, now) : nlpExecCreate(cmd, now);
+    case 'move': return nlpExecMove(cmd, now);
+    case 'complete': return nlpExecMatch(cmd, now, 'complete');
+    case 'delete': return nlpExecMatch(cmd, now, 'delete');
+    case 'note': return nlpExecNote(cmd, now);
+    case 'timer': return nlpExecTimer(cmd, now);
+    default: return 'No entendí la instrucción. Escribe "ayuda" para ver ejemplos.';
+  }
+}
+
+/* ==================== LLM (refuerzo) ==================== */
+async function nlpAskLlm(text) {
+  const engine = await ensureAiEngine();
+  const sys = [
+    'Eres el intérprete de comandos de una app de gestión del tiempo (idioma: español).',
+    'Responde ÚNICAMENTE con un JSON válido (sin markdown ni texto extra) con esta forma:',
+    '{"accion":"crear|dividir|consultar|mover|completar|eliminar|nota|timer","tipo":"entorno|accion","titulo":"texto corto","fecha":"YYYY-MM-DD","horaInicio":"HH:MM","horaFin":"HH:MM","duracionMinutos":0,"cantidad":0,"pasoMinutos":0,"color":"nombre en español o #hex","buscar":"texto clave del elemento","fechaDestino":"YYYY-MM-DD","horaDestino":"HH:MM"}',
+    'Fecha actual: ' + formatDateISO(new Date()) + '. Convierte fechas relativas ("hoy", "mañana", "pasado mañana", "el lunes") a YYYY-MM-DD. Horas siempre en 24h. Si un dato no aparece, usa 0 o null. Tipo por defecto: "accion" (solo "entorno" si el usuario dice entorno).',
+    'Ejemplos:',
+    '"crea entorno estudio mañana de 8 a 10 color verde" → {"accion":"crear","tipo":"entorno","titulo":"estudio","fecha":"<mañana>","horaInicio":"08:00","horaFin":"10:00","color":"verde"}',
+    '"divide hoy en 3 bloques de 2 horas" → {"accion":"dividir","cantidad":3,"pasoMinutos":120}',
+    '"qué tengo programado hoy" → {"accion":"consultar"}'
+  ].join('\n');
+  const res = await engine.chat.completions.create({
+    messages: [{ role: 'system', content: sys }, { role: 'user', content: text }],
+    temperature: 0.1, max_tokens: 320,
+    response_format: { type: 'json_object' }
+  });
+  return JSON.parse(res.choices[0].message.content);
+}
+
+function nlpLlmToCmd(j, raw) {
+  const now = new Date();
+  const cmd = nlpParse(raw, now); // base local
+  if (!j || typeof j !== 'object') return cmd;
+  const mapA = { crear: 'create', dividir: 'create', consultar: 'query', pregunta: 'query', mover: 'move', completar: 'complete', eliminar: 'delete', nota: 'note', timer: 'timer' };
+  if (mapA[j.accion]) cmd.intent = mapA[j.accion];
+  if (j.tipo === 'entorno' || j.tipo === 'accion') cmd.tipo = j.tipo;
+  if (typeof j.titulo === 'string' && j.titulo.trim()) { cmd.title = j.titulo.trim(); cmd.searchTitle = cmd.title; }
+  if (j.fecha) cmd.dateISO = normalizeAiDate(j.fecha, now);
+  if (j.horaInicio) cmd.start = normalizeAiTime(j.horaInicio);
+  if (j.horaFin) cmd.end = normalizeAiTime(j.horaFin);
+  if (Number(j.duracionMinutos) > 0) cmd.durationMin = +j.duracionMinutos;
+  if (Number(j.cantidad) > 0) cmd.count = +j.cantidad;
+  if (Number(j.pasoMinutos) > 0) cmd.stepMin = +j.pasoMinutos;
+  if (j.color) { const c = resolveAiColor(j.color, cmd.tipo, raw); if (c) cmd.color = c; }
+  if (typeof j.buscar === 'string' && j.buscar.trim()) cmd.searchTitle = j.buscar.trim();
+  if (j.fechaDestino) cmd.destDateISO = normalizeAiDate(j.fechaDestino, now);
+  if (j.horaDestino) cmd.destTime = normalizeAiTime(j.horaDestino);
+  if (cmd.intent === 'create' && (cmd.count > 1 || cmd.stepMin > 0)) cmd.divide = true;
+  cmd.confidence = 1;
+  return cmd;
+}
+
+/* ==================== Punto de entrada ==================== */
 async function runLocalAiCommand() {
-  if (isAiBusy) return;
-  const promptInput = document.getElementById('inp-ai-prompt');
-  const userText = promptInput.value.trim();
-  if (!userText) return;
-
-  const norm = normalizeSearchStr(userText);
+  const input = document.getElementById('inp-ai-prompt');
   const btn = document.getElementById('btn-ai-run');
-
-// 🚀 ATAJO 1: Comandos directos (Sin IA)
-const intent = detectLocalIntent(userText);
-
-// Cambio de color del último item
-const colorChangeMatch = norm.match(/^(?:mejor|ponlo|ponle|hazlo)\s+(?:en\s+|de\s+)?(rojo|rosa|rosado|azul|verde|morado|naranja|amarillo|dorado|turquesa|cian|lila|violeta|gris|blanco)\b/i);
-if (colorChangeMatch && lastCreatedItem) {
-    appendAiMessage('user', userText);
-    promptInput.value = '';
-    promptInput.style.height = 'auto';
-    btn.disabled = true;
-    btn.textContent = '...';
-    setTimeout(() => {
-        try {
-            const colorName = colorChangeMatch[1].toLowerCase();
-            const newColor = COLOR_PALETTE[colorName] || '#d9778b';
-            lastCreatedItem.color = newColor;
-            safeSetItem('wkTasks', JSON.stringify(tasksData));
-            safeSetItem('wkEntornos', JSON.stringify(entornosData));
-            try { refreshCalendarAndBars(); } catch(e) {}
-            appendAiMessage('ai', `Listo. He cambiado el color a ${colorName}.`);
-        } catch (e) {
-            appendAiMessage('ai', 'No pude cambiar el color: ' + e.message);
-        } finally {
-            btn.disabled = false;
-            btn.textContent = 'Enviar';
-        }
-    }, 400);
-    return;
-}
-
-// QUERY
-if (intent === 'query') {
-    appendAiMessage('user', userText);
-    promptInput.value = '';
-    promptInput.style.height = 'auto';
-    btn.disabled = true;
-    btn.textContent = '...';
-    setTimeout(() => {
-        try {
-            appendAiMessage('ai', handleQuestion({}, userText, new Date()));
-        } catch (e) {
-            appendAiMessage('ai', 'Error leyendo la agenda: ' + e.message);
-        } finally {
-            btn.disabled = false;
-            btn.textContent = 'Enviar';
-        }
-    }, 500);
-    return;
-}
-
-// BULK (varios ítems a la vez)
-if (intent === 'bulk') {
-    appendAiMessage('user', userText);
-    promptInput.value = '';
-    promptInput.style.height = 'auto';
-    btn.disabled = true;
-    btn.textContent = '...';
-    setTimeout(() => {
-        try {
-            appendAiMessage('ai', parseMultiItems(userText, new Date()));
-        } catch (e) {
-            // Fallback al parser de IA si el multi-item no se entendió
-            appendAiMessage('ai', '⚠️ ' + e.message + ' Intentando con el parser avanzado…');
-            setTimeout(() => {
-                // sigue al flujo de IA de abajo
-                btn.disabled = false;
-                btn.textContent = 'Enviar';
-            }, 800);
-        } finally {
-            if (btn.textContent === '...') {
-                btn.disabled = false;
-                btn.textContent = 'Enviar';
-            }
-        }
-    }, 800);
-    return;
-}
-
-// CREATE / NOTE / DELETE / COMPLETE / MOVE / TIMER — sin IA
-if (intent !== 'unknown') {
-    appendAiMessage('user', userText);
-    promptInput.value = '';
-    promptInput.style.height = 'auto';
-    btn.disabled = true;
-    btn.textContent = '...';
-    setTimeout(() => {
-        try {
-            appendAiMessage('ai', applyParsedSchedule({}, userText));
-        } catch (e) {
-            appendAiMessage('ai', 'Ups: ' + e.message);
-        } finally {
-            btn.disabled = false;
-            btn.textContent = 'Enviar';
-        }
-    }, 700);
-    return;
-}
-
-// Si `intent === 'unknown'` cae al flujo WebLLM de abajo (sin tocar nada)// 👈 ESTA LLAVE CIERRA EL BLOQUE IF
-
-  // --- FLUJO NORMAL CON IA ---
-  appendAiMessage('user', userText);
-  promptInput.value = '';
-  promptInput.style.height = 'auto';
-
+  const text = (input.value || '').trim();
+  if (!text || isAiBusy) return;
   isAiBusy = true;
-  btn.disabled = true;
-  btn.textContent = "...";
-
+  if (btn) { btn.disabled = true; btn.style.opacity = '0.6'; }
+  appendAiMessage('user', text);
+  input.value = '';
+  let reply;
   try {
-    const engine = await ensureAiEngine();
     const now = new Date();
-    const dias = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-    const hoyISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const horaActual = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-
-    const systemPrompt = [
-      'Eres un asistente de agenda. Hoy es ' + dias[now.getDay()] + ' ' + hoyISO + ', hora ' + horaActual + '.',
-      'Si el usuario saluda o charla, responde en texto normal.',
-      'Si pide una acción de calendario, responde SOLO con este JSON:',
-      '{"accionIA":"crear|mover|completar|eliminar|temporizador|nota|pregunta|dividir_dia", "tipo":"entorno|accion", "titulo":"nombre", "fecha":"YYYY-MM-DD", "horaInicio":"HH:MM", "horaFin":"HH:MM", "duracionMinutos":0, "color":"#000000", "contenidoNota":"texto"}',
-      'Reglas: 1. "entorno" si lo dice, si no "accion".',
-      '2. Si dice "ahora", usa fecha ' + hoyISO + ' y hora ' + horaActual + '.',
-      '3. "2 horas"=120. "3 tarde"=15:00.',
-      '4. Nota: usa accionIA:"nota" y el texto exacto en "contenidoNota".',
-      '5. Preguntas de agenda = accionIA:"pregunta".'
-    ].join('\n');
-
-    const reply = await engine.chat.completions.create({
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userText }
-      ],
-      temperature: 0.1
-    });
-
-    const raw = reply.choices[0].message.content || '';
-    const start = raw.indexOf('{');
-    const end = raw.lastIndexOf('}');
-
-    if (start === -1 || end === -1 || end < start) {
-       appendAiMessage('ai', raw); 
-       return;
+    let cmd = nlpParse(text, now);
+    if (cmd.intent === 'help') {
+      reply = nlpHelpText();
+    } else {
+      if (cmd.confidence < 0.6) {
+        try {
+          const j = await nlpAskLlm(text);
+          cmd = nlpLlmToCmd(j, text);
+        } catch (err) {
+          console.warn('LLM no disponible, uso parseo local:', err);
+        }
+      }
+      reply = nlpExecute(cmd, now);
     }
-
-    try {
-      const jsonString = raw.slice(start, end + 1).replace(/,\s*}/g, '}');
-      const parsed = JSON.parse(jsonString);
-      const summary = applyParsedSchedule(parsed, userText);
-      appendAiMessage('ai', summary);
-    } catch(e) {
-      appendAiMessage('ai', "No pude procesar la orden. Intenta ser más específico.");
-      console.error(raw, e);
-    }
-
   } catch (err) {
-    appendAiMessage('ai', "Error: " + (err.message || err));
-  } finally {
-    isAiBusy = false;
-    btn.disabled = false;
-    btn.textContent = "Enviar";
+    console.error(err);
+    reply = '⚠️ No pude procesar eso. Ejemplo válido: "crea acción Revisar correo mañana de 9:00 a 9:30 color azul". Escribe "ayuda" para ver todo lo que entiendo.';
   }
+  appendAiMessage('ai', reply);
+  isAiBusy = false;
+  if (btn) { btn.disabled = false; btn.style.opacity = '1'; }
+  setTimeout(() => { try { input.focus(); } catch (e) {} }, 50);
 }
 
-window.openAiModal = openAiModal;
-window.runLocalAiCommand = runLocalAiCommand;
+const _inpAi = document.getElementById('inp-ai-prompt');
+if (_inpAi) {
+  _inpAi.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runLocalAiCommand(); }
+  });
+}
+
 })();
 </script>
  </body>

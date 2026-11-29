@@ -3385,9 +3385,9 @@ function extractFallbackFromPrompt(userText, now) {
 
 function refreshCalendarAndBars() {
   lastDayMarksSig = '';
-  renderDayTaskMarks();
-  renderActiveWindow();
-  drawCalendar();
+  try { renderDayTaskMarks(); } catch(e) { console.error("Error marcas:", e); }
+  try { renderActiveWindow(); } catch(e) { console.error("Error ventana:", e); }
+  try { drawCalendar(); } catch(e) { console.error("Error calendario:", e); }
 }
 
 function detectAiIntent(data, userText) {
@@ -4198,40 +4198,33 @@ async function runLocalAiCommand() {
   if (!userText) return;
 
   const norm = normalizeSearchStr(userText);
+  const btn = document.getElementById('btn-ai-run');
 
-   // 🚀 ATAJO 1: Comandos directos (Sin IA, velocidad instantánea)
-  
-  // 1A. Creación rápida de LISTAS (separadas por comas)
+  // 🚀 ATAJO 1: Comandos directos (Sin IA)
   const isBulkCommand = /\b(entornos?|acciones?)\b/.test(norm) && userText.includes(',');
-  if (isBulkCommand) {
-    appendAiMessage('user', userText);
-    promptInput.value = '';
-    promptInput.style.height = 'auto';
-    const summary = handleLocalBulkCreation(userText);
-    setTimeout(() => appendAiMessage('ai', summary), 100);
-    return;
-  }
-
-  // 1B. Comandos directos simples (Eliminar, Crear, Mover, etc.)
   const isActionCommand = /\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|crea|crear|mueve|mover|completa|completar|anota|anotar|entorno|accion)\b/.test(norm) && !/\b(como|que|cuanto|puedo|tiempo)\b/.test(norm);
-  
-  if (isActionCommand) {
+
+  if (isBulkCommand || isActionCommand) {
     appendAiMessage('user', userText);
     promptInput.value = '';
     promptInput.style.height = 'auto';
+    
     try {
-      const summary = applyParsedSchedule({}, userText);
-      setTimeout(() => appendAiMessage('ai', summary + ' ⚡'), 100);
-      return; // Termina aquí, no gasta batería en la IA
+      let summary = '';
+      if (isBulkCommand) {
+        summary = handleLocalBulkCreation(userText);
+      } else {
+        summary = applyParsedSchedule({}, userText);
+      }
+      appendAiMessage('ai', summary + ' ⚡');
     } catch(e) {
       console.error("Error en atajo:", e);
-      // Si falla el atajo local, lo intentamos con la IA
+      appendAiMessage('ai', "Hubo un pequeño error al ejecutar el comando local.");
     }
+    return; // 👈 ESTO ES CLAVE: Evita que se duplique y que vaya a la IA
   }
 
-  const btn = document.getElementById('btn-ai-run');
-  
-  // Mostrar el mensaje del usuario
+  // --- FLUJO NORMAL CON IA ---
   appendAiMessage('user', userText);
   promptInput.value = '';
   promptInput.style.height = 'auto';
@@ -4267,15 +4260,9 @@ async function runLocalAiCommand() {
       temperature: 0.1
     });
 
-    let raw = reply.choices[0].message.content || '';
-    let start = raw.indexOf('{');
-    let end = raw.lastIndexOf('}');
-
-    // 🛠️ REPARADOR DE JSON: Si el modelo olvidó cerrar la llave, se la ponemos
-    if (start !== -1 && end === -1) {
-        raw += '}';
-        end = raw.length - 1;
-    }
+    const raw = reply.choices[0].message.content || '';
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
 
     if (start === -1 || end === -1 || end < start) {
        appendAiMessage('ai', raw); 
@@ -4283,21 +4270,13 @@ async function runLocalAiCommand() {
     }
 
     try {
-      let jsonString = raw.slice(start, end + 1);
-      // Limpiamos comas extra antes de la llave de cierre
-      jsonString = jsonString.replace(/,\s*}/g, '}');
-      
+      const jsonString = raw.slice(start, end + 1).replace(/,\s*}/g, '}');
       const parsed = JSON.parse(jsonString);
       const summary = applyParsedSchedule(parsed, userText);
       appendAiMessage('ai', summary);
     } catch(e) {
-      // 🚀 ATAJO 2 (Fallback): Si el JSON falla, usamos el procesador de texto local
-      try {
-          const summary = applyParsedSchedule({}, userText);
-          appendAiMessage('ai', summary + ' *(procesado localmente)*');
-      } catch (localErr) {
-          appendAiMessage('ai', raw); // Si todo falla, mostramos su texto
-      }
+      appendAiMessage('ai', "No pude procesar la orden. Intenta ser más específico.");
+      console.error(raw, e);
     }
 
   } catch (err) {

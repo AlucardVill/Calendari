@@ -4195,10 +4195,12 @@ async function runLocalAiCommand() {
         summary = applyParsedSchedule({}, userText);
       }
       appendAiMessage('ai', summary + ' ⚡');
-       } catch(e) {
+    } catch(e) {
       console.error("Error en atajo:", e);
-      appendAiMessage('ai', "Error local: " + e.message); // 👈 Esto te dirá qué falla
+      appendAiMessage('ai', "Error local: " + e.message);
     }
+    return; // 👈 ESTO ES CLAVE: Detiene la función aquí. Sin esto, se duplica el mensaje.
+  } // 👈 ESTA LLAVE CIERRA EL BLOQUE IF
 
   // --- FLUJO NORMAL CON IA ---
   appendAiMessage('user', userText);

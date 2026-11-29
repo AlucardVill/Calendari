@@ -4138,13 +4138,15 @@ async function runLocalAiCommand() {
     const hoyISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const horaActual = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-    const systemPrompt = [
-      'Eres el asistente de calendario y temporizadores. Hoy es ' + dias[now.getDay()] + ' ' + hoyISO + ', hora actual ' + horaActual + '.',
-      'Convierte la orden del usuario exclusivamente en un objeto JSON válido:',
+   const systemPrompt = [
+      'Eres el asistente personal de calendario y tiempo del usuario. Hoy es ' + dias[now.getDay()] + ' ' + hoyISO + ', hora actual ' + horaActual + '.',
+      'Tu trabajo es doble:',
+      'A) CHARLAR: Si el usuario te saluda, se despide, agradece o hace una pregunta general no relacionada con su tiempo o agenda, respóndele de forma amigable, breve y natural en texto plano (NO uses JSON).',
+      'B) ACCIONES: Si el usuario te pide crear, mover, completar, eliminar tareas/entornos/notas, o pregunta por su tiempo/agenda, responde ÚNICAMENTE con un objeto JSON válido con esta estructura:',
       '{',
       '  "accionIA": "crear" | "dividir_dia" | "mover" | "completar" | "eliminar" | "temporizador" | "nota" | "pregunta",',
       '  "tipo": "entorno" o "accion",',
-      '  "titulo": "nombre limpio de la actividad o temporizador",',
+      '  "titulo": "nombre limpio de la actividad",',
       '  "fecha": "YYYY-MM-DD",',
       '  "fechaDestino": "YYYY-MM-DD" o null,',
       '  "horaInicio": "HH:MM" en 24h o null,',
@@ -4155,7 +4157,7 @@ async function runLocalAiCommand() {
       '  "color": "#RRGGBB" o null,',
       '  "alcance": "dia" | "mes" | "trimestre",',
       '  "diasSemana": [],',
-      '  "contenidoNota": "texto literal que debe quedar escrito en la nota" o null',
+      '  "contenidoNota": "texto literal" o null',
       '}',
       'Reglas estrictas:',
       '1. Detecta la intencion en "accionIA": crear, dividir_dia, mover, completar, eliminar, temporizador, nota o pregunta.',
@@ -4181,17 +4183,27 @@ async function runLocalAiCommand() {
     const start = raw.indexOf('{');
     const end = raw.lastIndexOf('}');
     
-    // Si el modelo no devolvió JSON (ej. saludó), mostramos su texto directamente en el chat
+    // 1. Si no hay llaves, es una charla normal. Mostramos el texto tal cual.
     if (start === -1 || end === -1 || end < start) {
        appendAiMessage('ai', raw); 
        return;
     }
 
+    // 2. Hay llaves. Intentamos parsear el JSON.
     try {
-      const parsed = JSON.parse(raw.slice(start, end + 1));
-      const summary = applyParsedSchedule(parsed, userText);
-      appendAiMessage('ai', summary);
+      const jsonString = raw.slice(start, end + 1);
+      const parsed = JSON.parse(jsonString);
+      
+      // Comprobamos que de verdad sea una acción para nuestro calendario
+      if (parsed.accionIA) {
+        const summary = applyParsedSchedule(parsed, userText);
+        appendAiMessage('ai', summary);
+      } else {
+        // Era un JSON de ejemplo o algo inesperado, mostramos el texto raw
+        appendAiMessage('ai', raw);
+      }
     } catch(e) {
+      // Si falló el JSON (ej. el modelo alucinó las llaves), mostramos su texto
       appendAiMessage('ai', raw);
     }
 

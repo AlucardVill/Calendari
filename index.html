@@ -3782,40 +3782,42 @@ function handleDeleteSchedule(data, userText, now) {
    // 6. Añadir / escribir una nota en un día concreto
 function handleAddNote(data, userText, now) {
   const norm = normalizeSearchStr(userText);
-  const todayISO = formatDateISO(now);
+  let targetDateISO = formatDateISO(now);
 
-  let targetDateISO = null;
-  if (/\bhoy\b/.test(norm)) targetDateISO = todayISO;
-  else if (/\bmanana\b/.test(norm)) targetDateISO = addDaysToISO(todayISO, 1);
-  else if (/\bayer\b/.test(norm)) targetDateISO = addDaysToISO(todayISO, -1);
-  else if (data && data.fecha) targetDateISO = normalizeAiDate(data.fecha, now);
-  else targetDateISO = todayISO;
+  if (norm.indexOf('manana') !== -1) {
+    targetDateISO = addDaysToISO(targetDateISO, 1);
+  } else if (norm.indexOf('ayer') !== -1) {
+    targetDateISO = addDaysToISO(targetDateISO, -1);
+  } else if (data && data.fecha) {
+    targetDateISO = normalizeAiDate(data.fecha, now);
+  }
 
   let content = '';
-  if (data && typeof data.contenidoNota === 'string') {
-    content = data.contenidoNota.trim();
-  }
-  if (!content) {
-    const quoted = userText.match(/"([^"]+)"|'([^']+)'/);
-    if (quoted) content = (quoted[1] || quoted[2]).trim();
-  }
-  if (!content) {
-    const afterColon = userText.split(':').slice(1).join(':').trim();
-    if (afterColon) content = afterColon;
-  }
-  if (!content) {
-    return 'No entendí qué texto debo añadir a la nota.';
+  
+  // TRUCO: Si hay dos puntos (:), tomamos TODO el texto a la derecha y lo transcribimos literal.
+  const colonIndex = userText.indexOf(':');
+  if (colonIndex !== -1) {
+      content = userText.substring(colonIndex + 1).trim();
+  } 
+  // Si no hay dos puntos, intentamos usar lo que dijo la IA.
+  else if (data && typeof data.contenidoNota === 'string') {
+      content = data.contenidoNota.trim();
   }
 
-  const escaped = escapeHtml(content).replace(/\n/g, '<br>');
-  const block = '<div>' + escaped + '</div>';
+  if (!content) {
+    return 'No entendi que texto debo anadir. Escribe el texto despues de dos puntos (:).';
+  }
 
+  // Guardamos texto plano. Sin <div>, sin etiquetas raras.
+  const block = escapeHtml(content).replace(/\n/g, '<br>');
   const existing = notesData[targetDateISO] || '';
-  if (existing && existing.trim()) {
-    notesData[targetDateISO] = existing + '<div><br></div>' + block;
+  
+  if (existing.trim() !== '') {
+    notesData[targetDateISO] = existing + '<br><br>' + block;
   } else {
     notesData[targetDateISO] = block;
   }
+  
   scheduleNotesSave();
 
   try {
@@ -3824,12 +3826,13 @@ function handleAddNote(data, userText, now) {
     if (modeSel && picker && modeSel.value === 'date' && picker.value === targetDateISO) {
       loadNoteForPicker();
     }
-  } catch (_) {}
+  } catch (e) {}
 
-  if (typeof refreshCalendarAndBars === 'function') refreshCalendarAndBars();
+  if (typeof refreshCalendarAndBars === 'function') {
+    refreshCalendarAndBars();
+  }
 
-  const preview = content.length > 60 ? content.slice(0, 60) + '...' : content;
-  return 'Nota añadida al ' + targetDateISO + ': "' + preview + '"';
+  return 'Nota anadida al ' + targetDateISO + ': "' + content + '"';
 }
 
 // 5. Control rápido de temporizadores
@@ -3989,6 +3992,7 @@ const systemPrompt = 'Eres el asistente de calendario y temporizadores. Hoy es '
 '4. "de dos horas" = "duracionMinutos": 120. "3 de la tarde" = "15:00".\n' +
 '5. Si el usuario pide AÑADIR/ESCRIBIR/APUNTAR una NOTA a un día, accionIA="nota", rellena "contenidoNota" con el texto exacto que debe quedar escrito, y "fecha" con el día objetivo en YYYY-MM-DD.\n' +
 '6. En "contenidoNota" nunca incluyas el prefijo "añade", "escribe", "apunta"... solo el texto final.\n' +
+'7. En "contenidoNota" debes copiar EXACTAMENTE el texto que el usuario escribió después de los dos puntos (:). No inventes nombres, ni añadas etiquetas HTML como <div>, ni uses corchetes [].',
 'Responde SOLO con el JSON.';
 
  const reply = await engine.chat.completions.create({

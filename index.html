@@ -3835,7 +3835,7 @@ function handleDeleteSchedule(data, userText, now) {
     return 'No encontré acciones ni entornos que coincidan para eliminar.';
   }
 
-  refreshCalendarAndBars();
+try { refreshCalendarAndBars(); } catch(e) { console.error("Error al actualizar:", e); }
   const partes = [];
   if (deletedTasks > 0) partes.push(`${deletedTasks} acción(es)`);
   if (affectedEntornos > 0) partes.push(`${affectedEntornos} entorno(s)`);
@@ -3891,7 +3891,7 @@ function handleAddNote(data, userText, now) {
   } catch (e) {}
 
   if (typeof refreshCalendarAndBars === 'function') {
-    refreshCalendarAndBars();
+    try { refreshCalendarAndBars(); } catch(e) { console.error(e); }
   }
 
   return 'Nota anadida al ' + targetDateISO + ': "' + content + '"';
@@ -4199,7 +4199,7 @@ async function runLocalAiCommand() {
 
   const norm = normalizeSearchStr(userText);
 
-  // 🚀 ATAJO 1: Comandos directos (Sin IA, velocidad instantánea)
+   // 🚀 ATAJO 1: Comandos directos (Sin IA, velocidad instantánea)
   
   // 1A. Creación rápida de LISTAS (separadas por comas)
   const isBulkCommand = /\b(entornos?|acciones?)\b/.test(norm) && userText.includes(',');
@@ -4209,12 +4209,13 @@ async function runLocalAiCommand() {
     promptInput.style.height = 'auto';
     const summary = handleLocalBulkCreation(userText);
     setTimeout(() => appendAiMessage('ai', summary), 100);
-    return; // Termina aquí, no gasta IA
+    return;
   }
 
-  // 1B. Comandos directos simples (crear, eliminar, etc.)
-  const isActionCommand = /\b(elimina|borra|crea|mueve|completa|anota|entorno|accion)\b/.test(norm) && !/\b(como|que|cuanto|puedo)\b/.test(norm);
-  if (isActionCommand && !norm.includes('temporizador')) {
+  // 1B. Comandos directos simples (Eliminar, Crear, Mover, etc.)
+  const isActionCommand = /\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|crea|crear|mueve|mover|completa|completar|anota|anotar|entorno|accion)\b/.test(norm) && !/\b(como|que|cuanto|puedo|tiempo)\b/.test(norm);
+  
+  if (isActionCommand) {
     appendAiMessage('user', userText);
     promptInput.value = '';
     promptInput.style.height = 'auto';
@@ -4223,9 +4224,10 @@ async function runLocalAiCommand() {
       setTimeout(() => appendAiMessage('ai', summary + ' ⚡'), 100);
       return; // Termina aquí, no gasta batería en la IA
     } catch(e) {
-      // Si falla el atajo, dejamos que la IA lo intente
+      console.error("Error en atajo:", e);
+      // Si falla el atajo local, lo intentamos con la IA
     }
-  }  
+  }
 
   const btn = document.getElementById('btn-ai-run');
   

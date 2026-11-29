@@ -3316,73 +3316,68 @@ function extractWeekdaysFromText(text) {
 }
 
 function extractFallbackFromPrompt(userText, now) {
-  const text = (userText || '').toLowerCase();
+  const text = userText.toLowerCase();
   const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   let startHHMM = null;
   let endHHMM = null;
   let durationMins = 0;
+  let parsedDate = null;
 
-  const rangeRegex = /(?:(?:de|desde)\s+)?(las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?\s*(?:a|hasta|-|–|para\s+las?)\s*(las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?/i;
-  const rangeMatch = text.match(rangeRegex);
-
-  if (rangeMatch) {
-    const hasExplicitClockMarker = Boolean(
-      rangeMatch[1] || rangeMatch[3] || rangeMatch[4] ||
-      rangeMatch[5] || rangeMatch[7] || rangeMatch[8]
-    );
-    if (hasExplicitClockMarker) {
-      let mer1 = rangeMatch[4] || '';
-      const mer2 = rangeMatch[8] || '';
-      if (!mer1 && mer2) {
-        const h1Raw = parseInt(rangeMatch[2], 10);
-        const h2Raw = parseInt(rangeMatch[6], 10);
-        if (h1Raw <= h2Raw && h2Raw !== 12) mer1 = mer2;
-      }
-      startHHMM = parseSpanishClockParts(rangeMatch[2], rangeMatch[3], mer1);
-      endHHMM = parseSpanishClockParts(rangeMatch[6], rangeMatch[7], mer2);
-    }
-  }
-
-  if (!startHHMM) {
-    const singleTimeMatch = text.match(/\ba\s+las?\s+(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?/i);
-    if (singleTimeMatch) {
-      startHHMM = parseSpanishClockParts(singleTimeMatch[1], singleTimeMatch[2], singleTimeMatch[3]);
-    } else if (/\b(a partir de ahora|desde ahora|ahora mismo|en este momento|ahora|ya)\b/.test(text)) {
-      startHHMM = nowHHMM;
-    } else {
-      const inMatch = text.match(/\ben\s+(\d+|un|una|dos|tres|cuatro|cinco|media)\s*(horas?|h|minutos?|mins?|m)\b/);
-      if (inMatch) {
-        const qty = inMatch[1] === 'media' ? 0.5 : parseSpanishWordNumber(inMatch[1]);
-        const addMins = inMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
-        if (addMins > 0) startHHMM = addMinutesToHHMM(nowHHMM, addMins);
+  // 1. Fechas relativas (Parser Nivel 2)
+  if (/\bpasado mañana\b/.test(text)) {
+    parsedDate = addDaysToISO(formatDateISO(now), 2);
+  } else if (/\bmañana\b/.test(text)) {
+    parsedDate = addDaysToISO(formatDateISO(now), 1);
+  } else if (/\bayer\b/.test(text)) {
+    parsedDate = addDaysToISO(formatDateISO(now), -1);
+  } else {
+    const inDaysMatch = text.match(/\ben (\d+) d[ií]as?\b/);
+    if (inDaysMatch) parsedDate = addDaysToISO(formatDateISO(now), parseInt(inDaysMatch[1]));
+    
+    const weekdays = { lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6, domingo: 0 };
+    for (let dayName in weekdays) {
+      if (new RegExp(`\\b${dayName}\\b`, 'i').test(text)) {
+        const todayD = now.getDay();
+        const targetD = weekdays[dayName];
+        let diff = targetD - todayD;
+        if (diff <= 0) diff += 7; // Próximo
+        if (/\bpr[oó]xim[oa]\b/.test(text)) diff += (diff === 7 ? 0 : 7); // El que viene
+        parsedDate = addDaysToISO(formatDateISO(now), diff);
+        break;
       }
     }
   }
 
-  if (!endHHMM) {
-    const untilMatch = text.match(/\bhasta\s+(?:las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?/i);
-    if (untilMatch) {
-      endHHMM = parseSpanishClockParts(untilMatch[1], untilMatch[2], untilMatch[3]);
-    }
+  // 2. Horas exactas (ej: "a las 3 de la tarde", "8:30 pm")
+  const timeRegex = /\b(?:a\s+las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|de\s+la\s+tarde|de\s+la\s+noche|de\s+la\s+mañana)\b/i;
+  const match = text.match(timeRegex);
+  if (match) {
+    startHHMM = parseSpanishClockParts(match[1], match[2], match[3]);
+  } else if (/\bmediod[ií]a\b/.test(text)) {
+    startHHMM = '12:00';
+  } else if (/\bmedianoche\b/.test(text)) {
+    startHHMM = '00:00';
+  } else if (/\bahora\b/.test(text) || /\beste momento\b/.test(text)) {
+    startHHMM = nowHHMM;
   }
 
-  if (!endHHMM) {
-    if (/\bhora y media\b/.test(text)) {
-      durationMins = 90;  
-    } else if (/\bmedia hora\b/.test(text)) {
-      durationMins = 30;
-    } else {
-      const durMatch = text.match(/\b(?:de|por|durante)\s+(\d+(?:[.,]\d+)?|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|diez|quince|veinte|treinta|cuarenta y cinco)\s*(horas?|h|minutos?|mins?)\b/);
-      if (durMatch) {
-        const qty = parseSpanishWordNumber(durMatch[1]);
-        durationMins = durMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
-      }
-    }
+  // 3. Rangos de tiempo (ej: "de 8 a 10")
+  const rangeRegex = /\b(?:de|desde)\s+(\d{1,2})(?::(\d{2}))?\s*(?:a|hasta)\s+(\d{1,2})(?::(\d{2}))?\b/i;
+  const rMatch = text.match(rangeRegex);
+  if (rMatch) {
+    startHHMM = parseSpanishClockParts(rMatch[1], rMatch[2], '');
+    endHHMM = parseSpanishClockParts(rMatch[3], rMatch[4], '');
   }
 
-  return { startHHMM, endHHMM, durationMins };
+  // 4. Duraciones (ej: "durante 2 horas", "en 30 minutos")
+  const durMatch = text.match(/\b(?:de|por|durante|en)\s+(\d+|un|una|dos|tres|cuatro|cinco|media)\s*(horas?|h|minutos?|mins?)\b/);
+  if (durMatch) {
+    const qty = durMatch[1] === 'media' ? 0.5 : parseSpanishWordNumber(durMatch[1]);
+    durationMins = durMatch[2].startsWith('h') ? Math.round(qty * 60) : Math.round(qty);
+  }
+
+  return { startHHMM, endHHMM, durationMins, parsedDate };
 }
-
 function refreshCalendarAndBars() {
   lastDayMarksSig = '';
   try { renderDayTaskMarks(); } catch(e) { console.error("Error marcas:", e); }
@@ -3816,10 +3811,10 @@ function handleDeleteSchedule(data, userText, now) {
   }
 
   try { refreshCalendarAndBars(); } catch(e) { console.error("Error al actualizar:", e); }
-  const partes = [];
-  if (deletedTasks > 0) partes.push(`${deletedTasks} acción(es)`);
-  if (affectedEntornos > 0) partes.push(`${affectedEntornos} entorno(s)`);
-  return `Se eliminaron ${partes.join(' y ')}.`;
+const partes = [];
+if (deletedTasks > 0) partes.push(`${deletedTasks} acción(es)`);
+if (affectedEntornos > 0) partes.push(`${affectedEntornos} entorno(s)`);
+return `Hecho. He eliminado ${partes.join(' y ')}.`;
 }
 
 // 6. Añadir / escribir una nota en un día concreto
@@ -3872,9 +3867,26 @@ function handleAddNote(data, userText, now) {
     try { refreshCalendarAndBars(); } catch(e) { console.error(e); }
   }
 
-  return 'Nota anadida al ' + targetDateISO + ': "' + content + '"';
+return `Listo. He añadido la nota a ${formatNiceDate(targetDateISO)}.`;
+}
+function formatNiceTime(hhmm) {
+  if (!hhmm || !hhmm.includes(':')) return hhmm;
+  let [h, m] = hhmm.split(':');
+  h = parseInt(h, 10);
+  const ampm = h >= 12 ? 'pm' : 'am';
+  h = h % 12 || 12;
+  return `${h}:${m} ${ampm}`;
 }
 
+function formatNiceDate(iso) {
+  if (!iso) return 'el día indicado';
+  const today = formatDateISO(new Date());
+  const tomorrow = addDaysToISO(today, 1);
+  if (iso === today) return 'hoy';
+  if (iso === tomorrow) return 'mañana';
+  const [y, m, d] = iso.split('-').map(Number);
+  return `el ${d} de ${meses[m-1]}`;
+}
 // 7. Responder preguntas sobre tiempo o tareas
 function handleQuestion(data, userText, now) {
   const norm = normalizeSearchStr(userText);
@@ -4088,8 +4100,8 @@ function applyParsedSchedule(data, userText) {
 
   refreshCalendarAndBars();
 
-  const rango = horaInicio ? (horaFin ? `${horaInicio} - ${horaFin}` : horaInicio) : 'Todo el día';
-  return `${tipo === 'entorno' ? 'Entorno' : 'Acción'} "${titulo}" creado para ${baseDateStr} (${rango}).`;
+const rango = horaInicio ? (horaFin ? `${formatNiceTime(horaInicio)} - ${formatNiceTime(horaFin)}` : formatNiceTime(horaInicio)) : 'Todo el día';
+return `Listo. He creado ${tipo === 'entorno' ? 'el entorno' : 'la acción'} "${titulo}" (${rango}) para ${formatNiceDate(baseDateStr)}.`;
 }
 function handleLocalBulkCreation(userText) {
     const now = new Date();
@@ -4178,29 +4190,38 @@ async function runLocalAiCommand() {
   const norm = normalizeSearchStr(userText);
   const btn = document.getElementById('btn-ai-run');
 
-  // 🚀 ATAJO 1: Comandos directos (Sin IA)
-  const isBulkCommand = /\b(entornos?|acciones?)\b/.test(norm) && userText.includes(',');
-  const isActionCommand = /\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|crea|crear|mueve|mover|completa|completar|anota|anotar|entorno|accion)\b/.test(norm) && !/\b(como|que|cuanto|puedo|tiempo)\b/.test(norm);
+// 🚀 ATAJO 1: Comandos directos (Sin IA)
+const isBulkCommand = /\b(entornos?|acciones?)\b/.test(norm) && userText.includes(',');
+const isQuery = /\b(cuanto tiempo|falta|pendiente|que tengo|que hago|tiempo libre|huecos|traeme|notas|muestrame)\b/.test(norm);
+const isActionCommand = /\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|crea|crear|mueve|mover|completa|completar|anota|anotar|entorno|accion)\b/.test(norm) && !isQuery;
 
-  if (isBulkCommand || isActionCommand) {
-    appendAiMessage('user', userText);
-    promptInput.value = '';
-    promptInput.style.height = 'auto';
-    
+if (isBulkCommand || isActionCommand || isQuery) {
+  appendAiMessage('user', userText);
+  promptInput.value = '';
+  promptInput.style.height = 'auto';
+  
+  btn.disabled = true;
+  btn.textContent = "...";
+
+  // AÑADIMOS EL TIEMPO DE "PENSAR"
+  setTimeout(() => {
     try {
       let summary = '';
-      if (isBulkCommand) {
-        summary = handleLocalBulkCreation(userText);
-      } else {
-        summary = applyParsedSchedule({}, userText);
-      }
-      appendAiMessage('ai', summary + ' ⚡');
+      if (isBulkCommand) summary = handleLocalBulkCreation(userText);
+      else if (isQuery) summary = handleQuestion({}, userText, new Date());
+      else summary = applyParsedSchedule({}, userText);
+      
+      appendAiMessage('ai', summary); // SIN el emoji ⚡
     } catch(e) {
-      console.error("Error en atajo:", e);
-      appendAiMessage('ai', "Error local: " + e.message);
+      appendAiMessage('ai', "Ups, hubo un problema al ejecutar eso: " + e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Enviar";
     }
-    return; // 👈 ESTO ES CLAVE: Detiene la función aquí. Sin esto, se duplica el mensaje.
-  } // 👈 ESTA LLAVE CIERRA EL BLOQUE IF
+  }, 1200); // 1.2 segundos de espera para dar sensación de procesamiento
+  
+  return; 
+}// 👈 ESTA LLAVE CIERRA EL BLOQUE IF
 
   // --- FLUJO NORMAL CON IA ---
   appendAiMessage('user', userText);

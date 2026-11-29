@@ -3336,7 +3336,9 @@ function detectAiIntent(data, userText) {
   if (/\b(nota|notas|anota|anotar|apunta|apuntar)\b/.test(norm) || rawAction === 'nota' || rawAction === 'añadir_nota' || rawAction === 'anadir_nota') {
     return 'nota';
   }
+  // AQUÍ ESTÁ EL GUARDIÁN QUE DETECTA "ELIMINAR"
   if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(norm) || rawAction === 'eliminar') {
+    return 'eliminar';
   }
   if (/\b(marca|marcar|completa|completar|termina|finaliza|hecha|hecho|realizada|pendiente)\b/.test(norm) || rawAction === 'completar') {
     return 'completar';
@@ -3858,13 +3860,15 @@ function applyParsedSchedule(data, userText) {
   const now = new Date();
   const intent = detectAiIntent(data, userText);
 
-  if (intent === 'dividir_dia') return handleDivideDay(data, userText, now);
-  if (intent === 'mover') return handleMoveSchedule(data, userText, now);
-  if (intent === 'completar') return handleCompleteTask(data, userText, now);
-  if (intent === 'eliminar') return handleDeleteSchedule(data, userText, now);
+  if (intent === 'dividir_dia')  return handleDivideDay(data, userText, now);
+  if (intent === 'mover')        return handleMoveSchedule(data, userText, now);
+  if (intent === 'completar')    return handleCompleteTask(data, userText, now);
+  // AQUÍ ESTÁ LA RUTA HACIA ELIMINAR
+  if (intent === 'eliminar')     return handleDeleteSchedule(data, userText, now);
   if (intent === 'temporizador') return handleTimerCommand(data, userText);
-  if (intent === 'nota') return handleAddNote(data, userText, now);
+  if (intent === 'nota')         return handleAddNote(data, userText, now);
 
+  // --- CREACIÓN POR DEFECTO (Si no es ninguna de las anteriores) ---
   const todayISO = formatDateISO(now);
   const fallback = extractFallbackFromPrompt(userText, now);
 

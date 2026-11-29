@@ -3330,13 +3330,24 @@ function detectAiIntent(data, userText) {
   const norm = normalizeSearchStr(userText);
   const rawAction = normalizeSearchStr(data.accionIA);
 
+  // 1. PRIORIDAD MÁXIMA: Múltiples bloques o división del día
+  const countMatch = norm.match(/\b(\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|varias|varios)\s+(?:entornos?|acciones?|tareas?|bloques?|sesiones?)\b/);
+  const hasMultipleCount = Boolean(countMatch && (countMatch[1] === 'varias' || countMatch[1] === 'varios' || parseSpanishWordNumber(countMatch[1]) > 1));
+  const hasExplicitDivide = /\b(divide|divideme|reparte|partir|bloques de|cada un[oa])\b/.test(norm);
+
+  if (hasExplicitDivide || hasMultipleCount) {
+    return 'dividir_dia';
+  }
+
+  // 2. Temporizador (solo si no es división)
   if (/\b(temporizador|temporizadores|timer|timers|cronometro)\b/.test(norm) || rawAction === 'temporizador') {
     return 'temporizador';
   }
+
+  // 3. Otros
   if (/\b(nota|notas|anota|anotar|apunta|apuntar)\b/.test(norm) || rawAction === 'nota' || rawAction === 'añadir_nota' || rawAction === 'anadir_nota') {
     return 'nota';
   }
-  // AQUÍ ESTÁ EL GUARDIÁN QUE DETECTA "ELIMINAR"
   if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(norm) || rawAction === 'eliminar') {
     return 'eliminar';
   }
@@ -3347,29 +3358,8 @@ function detectAiIntent(data, userText) {
     return 'mover';
   }
 
-  const countMatch = norm.match(/\b(\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s+(?:entornos?|acciones?|tareas?|bloques?|sesiones?)\b/);
-  const hasMultipleCount = Boolean(countMatch && parseSpanishWordNumber(countMatch[1]) > 1);
-  const hasExplicitDivide = /\b(divide|divideme|reparte|partir|bloques de|cada un[oa])\b/.test(norm);
-
-  if (hasExplicitDivide || hasMultipleCount) {
-    return 'dividir_dia';
-  }
   return 'crear';
 }
-function extractSubjectKeyword(userText, aiTitle) {
-  const stripGeneric = (txt) => normalizeSearchStr(txt)
-    .replace(/\b(marca|marcar|como|hecha|hecho|completada|completado|elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar|mueve|mover|pasa|pasar|reprograma|cualquier|cualesquiera|todo|todos|todas|ambos|ambas|la|el|los|las|un|una|unos|unas|del|de|al|a|en|por|con|o|y|dia|dias|tarea|tareas|accion|acciones|entorno|entornos|evento|eventos|actividad|actividades|sin completar|pendientes?|registrad[oa]s?|existentes?|hoy|manana|ayer|este|esta|estos|estas|mes|semana)\b/g, ' ')
-    .replace(/\b\d{1,2}(:\d{2})?\s*(am|pm)?\b/g, ' ')
-    .replace(/\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo)\b/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  const cleanedTitle = aiTitle ? stripGeneric(aiTitle) : '';
-  if (cleanedTitle) return cleanedTitle;
-
-  return stripGeneric(userText);
-}
-
 
 // 1. Dividir el día o crear N bloques consecutivos (ej. "crea tres entornos de dos horas cada uno a partir de ahora")
 function handleDivideDay(data, userText, now) {
@@ -3419,8 +3409,8 @@ function handleDivideDay(data, userText, now) {
   const tipo = /\bentornos?\b/.test(norm) || String(data.tipo || '').toLowerCase().includes('entorno') ? 'entorno' : 'accion';
   const namedMatch = userText.match(/\bllamad[oa]s?\s+["']?([^"']+?)["']?(?:\s+(?:en|de|para|color|cada|a\s+partir)\b|$)/i);
   const rawAiTitle = (data.titulo || '').trim();
-  const isGenericTitle = /^(entornos?|acciones?|tareas?|bloques?|sesiones?|dos|tres|cuatro|cinco)$/i.test(normalizeSearchStr(rawAiTitle));
-  const baseTitle = (namedMatch ? namedMatch[1] : (!isGenericTitle && rawAiTitle ? rawAiTitle : (tipo === 'entorno' ? 'Entorno' : 'Acción'))).trim();
+  const isGenericTitle = /^(entornos?|acciones?|tareas?|bloques?|sesiones?|dos|tres|cuatro|cinco|varias|varios)$/i.test(normalizeSearchStr(rawAiTitle).replace(/\s+/g, ''));
+    const baseTitle = (namedMatch ? namedMatch[1] : (!isGenericTitle && rawAiTitle ? rawAiTitle : (tipo === 'entorno' ? 'Entorno' : 'Acción'))).trim();
   const color = resolveAiColor(data.color, tipo, userText);
 
   let created = 0;

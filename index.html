@@ -3115,6 +3115,7 @@ const COLOR_PALETTE = {
 let aiEngine = null;
 let loadedModelId = null;
 let isAiBusy = false;
+let lastCreatedItem = null;    
 
 let aiChatHistory = [];
 
@@ -3316,7 +3317,12 @@ function extractWeekdaysFromText(text) {
 }
 
 function extractFallbackFromPrompt(userText, now) {
-  const text = userText.toLowerCase();
+  let text = userText.toLowerCase();
+  // Convertir palabras a números para que entienda "seis 6 AM"
+  const wordNums = {'una': 1, 'uno': 1, 'dos': 2, 'tres': 3, 'cuatro': 4, 'cinco': 5, 'seis': 6, 'siete': 7, 'ocho': 8, 'nueve': 9, 'diez': 10, 'once': 11, 'doce': 12};
+  for (let w in wordNums) {
+    text = text.replace(new RegExp(`\\b${w}\\b`, 'gi'), wordNums[w]);
+  }
   const nowHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   let startHHMM = null;
   let endHHMM = null;
@@ -4041,8 +4047,8 @@ function applyParsedSchedule(data, userText) {
 let titulo = (data.titulo || '').trim();
 
 if (!titulo) {
-  // 1. Buscar si el usuario usó la palabra "llamado/llamada"
-  const namedMatch = userText.match(/\bllamad[oa]s?\s+["']?([^"']+?)["']?(?:\s+(?:en|de|para|color|cada|a\s+partir|hasta|desde)\b|$)/i);
+  // Acepta "llamada", "llama", "nombre", etc.
+  const namedMatch = userText.match(/\b(?:llamad[oa]s?|llama|que\s+se\s+llame|por\s+nombre)\s*[,:]?\s*["']?([^"']+?)["']?(?:\s+(?:en|de|para|color|cada|a\s+p artir|hasta|desde)\b|$)/i);
   if (namedMatch) {
     titulo = namedMatch[1].trim();
   } else {
@@ -4120,7 +4126,12 @@ if (!titulo) {
     });
     safeSetItem('wkTasks', JSON.stringify(tasksData));
   }
+    // Guardar el último elemento creado para poder cambiarle el color después
+lastCreatedItem = tipo === 'entorno' 
+    ? entornosData[entornosData.length - 1] 
+    : tasksData[Object.keys(tasksData).find(k => k.startsWith(String(year)))][tasksData[Object.keys(tasksData).find(k => k.startsWith(String(year)))].length - 1];
 
+// (esta línea ya existe, asegúrate de que tu variable se llame así, o usa el try/catch que pusimos)
   refreshCalendarAndBars();
 
 const rango = horaInicio ? (horaFin ? `${formatNiceTime(horaInicio)} - ${formatNiceTime(horaFin)}` : formatNiceTime(horaInicio)) : 'Todo el día';
@@ -4217,7 +4228,33 @@ async function runLocalAiCommand() {
 const isBulkCommand = /\b(entornos?|acciones?)\b/.test(norm) && userText.includes(',');
 const isQuery = /\b(cuanto tiempo|falta|pendiente|que tengo|que hago|tiempo libre|huecos|traeme|notas|muestrame)\b/.test(norm);
 const isActionCommand = /\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|crea|crear|mueve|mover|completa|completar|anota|anotar|entorno|accion)\b/.test(norm) && !isQuery;
-
+// Atajo para cambiar el color del último elemento ("Mejor rosa", "Ponlo azul")
+const colorChangeMatch = norm.match(/^(?:mejor|ponlo|ponle)\s+(?:en\s+)?(rojo|rosa|azul|verde|morado|naranja|amarillo)/i);
+if (colorChangeMatch && lastCreatedItem) {
+  appendAiMessage('user', userText);
+  promptInput.value = '';
+  promptInput.style.height = 'auto';
+  btn.disabled = true;
+  btn.textContent = "...";
+  
+  setTimeout(() => {
+    const colorName = colorChangeMatch[1].toLowerCase();
+    const newColor = COLOR_PALETTE[colorName] || '#d9778b';
+    lastCreatedItem.color = newColor;
+    
+    if (lastCreatedItem.scope === 'box') saveBoxes(); 
+    else saveAllTimers(); // O las funciones que uses para guardar (safeSetItem('wkTasks'...) / entornos)
+    safeSetItem('wkTasks', JSON.stringify(tasksData));
+    safeSetItem('wkEntornos', JSON.stringify(entornosData));
+    
+    try { refreshCalendarAndBars(); } catch(e) {}
+    
+    appendAiMessage('ai', `Listo. He cambiado el color a ${colorName}.`);
+    btn.disabled = false;
+    btn.textContent = "Enviar";
+  }, 1000);
+  return; // No llega a la IA, evitando el error de memoria
+}
 if (isBulkCommand || isActionCommand || isQuery) {
   appendAiMessage('user', userText);
   promptInput.value = '';

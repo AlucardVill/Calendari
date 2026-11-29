@@ -3337,33 +3337,32 @@ function detectAiIntent(data, userText) {
   const norm = normalizeSearchStr(userText);
   const rawAction = normalizeSearchStr(data.accionIA);
 
-  // 1. PRIORIDAD MÁXIMA: Múltiples bloques o división del día
+  // 1. NUEVO: Detectar preguntas de tiempo o consultas
+  if (/\b(cuanto tiempo|cuanto falta|cuanto dispongo|que tengo|que hago|que cosas|mis acciones|mis entornos|mis notas)\b/.test(norm) || rawAction === 'pregunta' || rawAction === 'consultar') {
+    return 'pregunta';
+  }
+
+  // 2. Múltiples bloques
   const countMatch = norm.match(/\b(\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|varias|varios)\s+(?:entornos?|acciones?|tareas?|bloques?|sesiones?)\b/);
   const hasMultipleCount = Boolean(countMatch && (countMatch[1] === 'varias' || countMatch[1] === 'varios' || parseSpanishWordNumber(countMatch[1]) > 1));
   const hasExplicitDivide = /\b(divide|divideme|reparte|partir|bloques de|cada un[oa])\b/.test(norm);
 
-  if (hasExplicitDivide || hasMultipleCount) {
-    return 'dividir_dia';
-  }
+  if (hasExplicitDivide || hasMultipleCount) return 'dividir_dia';
 
-  // 2. Temporizador (solo si no es división)
-  if (/\b(temporizador|temporizadores|timer|timers|cronometro)\b/.test(norm) || rawAction === 'temporizador') {
-    return 'temporizador';
-  }
+  // 3. Temporizador
+  if (/\b(temporizador|temporizadores|timer|timers|cronometro)\b/.test(norm) || rawAction === 'temporizador') return 'temporizador';
 
-  // 3. Otros
-  if (/\b(nota|notas|anota|anotar|apunta|apuntar)\b/.test(norm) || rawAction === 'nota' || rawAction === 'añadir_nota' || rawAction === 'anadir_nota') {
-    return 'nota';
-  }
-  if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(norm) || rawAction === 'eliminar') {
-    return 'eliminar';
-  }
-  if (/\b(marca|marcar|completa|completar|termina|finaliza|hecha|hecho|realizada|pendiente)\b/.test(norm) || rawAction === 'completar') {
-    return 'completar';
-  }
-  if (/\b(pasa|pasar|mueve|mover|reprograma|reprogramar|traslada|cambia)\b/.test(norm) || rawAction === 'mover') {
-    return 'mover';
-  }
+  // 4. Nota
+  if (/\b(nota|notas|anota|anotar|apunta|apuntar)\b/.test(norm) || rawAction === 'nota' || rawAction === 'añadir_nota' || rawAction === 'anadir_nota') return 'nota';
+
+  // 5. Eliminar
+  if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(norm) || rawAction === 'eliminar') return 'eliminar';
+
+  // 6. Completar
+  if (/\b(marca|marcar|completa|completar|termina|finaliza|hecha|hecho|realizada|pendiente)\b/.test(norm) || rawAction === 'completar') return 'completar';
+
+  // 7. Mover
+  if (/\b(pasa|pasar|mueve|mover|reprograma|reprogramar|traslada|cambia)\b/.test(norm) || rawAction === 'mover') return 'mover';
 
   return 'crear';
 }
@@ -3840,7 +3839,81 @@ function handleAddNote(data, userText, now) {
 
   return 'Nota anadida al ' + targetDateISO + ': "' + content + '"';
 }
+// 7. Responder preguntas sobre tiempo o tareas
+function handleQuestion(data, userText, now) {
+  const norm = normalizeSearchStr(userText);
+  let response = '';
 
+  // --- A. Calcular el tiempo restante ---
+  if (norm.includes('tiempo') || norm.includes('falta') || norm.includes('dispongo') || norm.includes('queda')) {
+    let type = 'hoy';
+    if (norm.includes('semana')) type = 'semana';
+    else if (norm.includes('mes')) type = 'mes';
+    else if (norm.includes('trimestre')) type = 'trimestre';
+
+    if (type === 'hoy') {
+      const eD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+      const diff = eD - now;
+      const h = Math.floor(diff / 3600000);
+      const m = Math.floor((diff % 3600000) / 60000);
+      response += `Te quedan ${h} horas y ${m} minutos de hoy. `;
+    } else if (type === 'semana') {
+      const dW = now.getDay(); // 0 es domingo
+      const daysLeft = dW === 0 ? 0 : 7 - dW;
+      response += `Quedan ${daysLeft} días para que acabe la semana. `;
+    } else if (type === 'mes') {
+      const eM = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      const daysLeft = eM.getDate() - now.getDate();
+      response += `Quedan ${daysLeft} días para que acabe el mes. `;
+    } else if (type === 'trimestre') {
+      const eQ = new Date(now.getFullYear(), Math.floor(now.getMonth()/3)*3 + 3, 0);
+      const daysLeft = Math.floor((eQ - now) / (1000 * 60 * 60 * 24));
+      response += `Quedan ${daysLeft} días para que acabe el trimestre. `;
+    }
+  }
+
+  // --- B. Mostrar las tareas, entornos y notas de HOY ---
+  if (norm.includes('hacer') || norm.includes('tengo') || norm.includes('acciones') || norm.includes('entornos') || norm.includes('notas') || response === '') {
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const d = now.getDate();
+    const iso = formatDateISO(now);
+    const wInfo = getWeekForDay(y, m, d);
+    
+    let acts = [], ents = [], notes = notesData[iso] || '';
+
+    if (wInfo) {
+      const wN = m * 10 + wInfo.localW;
+      const tK = `${y}-${wN}`;
+      acts = (tasksData[tK] || []).filter(t => getTaskDay(t) === wInfo.dayIdx);
+      ents = entornosData.filter(e => e.year === y && e.q === Math.floor(m/3) && e.months.includes(m%3) && e.weeks.includes(wInfo.localW) && e.days.includes(wInfo.dayIdx));
+    }
+
+    response += '\n\nPara hoy tienes:\n';
+    let hasItems = false;
+
+    if (acts.length > 0) {
+      hasItems = true;
+      response += '📌 Acciones:\n' + acts.map(a => `- ${a.text} ${a.hour ? `(${a.hour}${a.hourEnd ? ' a ' + a.hourEnd : ''})` : ''}`).join('\n') + '\n';
+    }
+    if (ents.length > 0) {
+      hasItems = true;
+      response += '📅 Entornos:\n' + ents.map(e => `- ${e.text} ${e.hour ? `(${e.hour}${e.hourEnd ? ' a ' + e.hourEnd : ''})` : ''}`).join('\n') + '\n';
+    }
+    if (notes.trim()) {
+      hasItems = true;
+      const tempDiv = document.createElement('div');
+      tempDiv.innerHTML = notes;
+      response += `📝 Notas:\n${tempDiv.textContent.trim()}\n`;
+    }
+    
+    if (!hasItems) {
+      response += 'No tienes acciones, entornos ni notas registradas.';
+    }
+  }
+
+  return response.trim();
+}
 // 5. Control rápido de temporizadores
 function handleTimerCommand(data, userText) { 
   const norm = normalizeSearchStr(userText);
@@ -3871,6 +3944,7 @@ function applyParsedSchedule(data, userText) {
   if (intent === 'eliminar')     return handleDeleteSchedule(data, userText, now);
   if (intent === 'temporizador') return handleTimerCommand(data, userText);
   if (intent === 'nota')         return handleAddNote(data, userText, now);
+  if (intent === 'pregunta')     return handleQuestion(data, userText, now);
 
   // --- CREACIÓN POR DEFECTO (Si no es ninguna de las anteriores) ---
   const todayISO = formatDateISO(now);
@@ -3977,9 +4051,9 @@ async function runLocalAiCommand() {
 
     const systemPrompt = [
       'Eres el asistente de calendario y temporizadores. Hoy es ' + dias[now.getDay()] + ' ' + hoyISO + ', hora actual ' + horaActual + '.',
-      'Convierte la orden del usuario exclusivamente en un objeto JSON válido:',
-      '{',
-      '  "accionIA": "crear" | "dividir_dia" | "mover" | "completar" | "eliminar" | "temporizador" | "nota",',
+    'Convierte la orden del usuario exclusivamente en un objeto JSON válido:',
+  '{',
+  '  "accionIA": "crear" | "dividir_dia" | "mover" | "completar" | "eliminar" | "temporizador" | "nota" | "pregunta",',
       '  "tipo": "entorno" o "accion",',
       '  "titulo": "nombre limpio de la actividad o temporizador",',
       '  "fecha": "YYYY-MM-DD",',
@@ -4002,7 +4076,8 @@ async function runLocalAiCommand() {
       '5. Si el usuario pide ANOTAR o ESCRIBIR una NOTA a un dia, accionIA="nota", rellena "contenidoNota" con el texto exacto, y "fecha" con el dia objetivo en YYYY-MM-DD.',
       '6. En "contenidoNota" solo pon el texto final, sin el prefijo "anade" o "escribe".',
       '7. En "contenidoNota" debes copiar EXACTAMENTE el texto que el usuario escribió después de los dos puntos (:). No inventes nombres, ni añadas etiquetas HTML como div, ni uses corchetes [].',
-      'Responde SOLO con el JSON.'
+      '8. Si el usuario hace una PREGUNTA (ej. "cuánto tiempo me falta", "qué tengo que hacer hoy"), usa accionIA="pregunta" y deja el resto de campos vacíos.',
+        'Responde SOLO con el JSON.'
     ].join('\n');
 
     // AQUÍ ESTÁ LA LÍNEA QUE SE HABÍA BORRADO

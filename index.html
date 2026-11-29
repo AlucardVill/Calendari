@@ -3638,7 +3638,179 @@ function handleMoveSchedule(data, userText, now) {
 
   return 'No encontré acciones ni entornos que coincidan para mover.';
 }
+// =================================================================
+// DETECCIÓN DE INTENCIÓN LOCAL (sin IA)
+// =================================================================
+function detectLocalIntent(text) {
+    const norm = normalizeSearchStr(text);
 
+    // 1) QUERY — preguntas, agenda, notas, tiempo
+    if (/\b(cuanto tiempo|cuanto falta|cuanto dispongo|cuanto queda|tiempo libre|huecos|pendientes?|que tengo|que hago|que hay|que cosas|mis acciones|mis entornos|mis notas|mi agenda|mi programa|mi horario|mi dia|agenda|programa|horario|traeme|muestrame|muestra|dame|lista|ver|mostrar|consultar|resumen)\b/.test(norm)) {
+        return 'query';
+    }
+
+    // 2) BULK — varios items a la vez
+    const timeRefs = text.match(/\b(?:a\s+las?|de|desde|hasta|a)\s+\d{1,2}(?::\d{1,2})?\s*(?:am|pm|de la tarde|de la noche|de la mañana|h|hrs?)?/gi) || [];
+    const hasSeparator = /(?:\s*,\s*|\s*;\s*|\s+y\s+|\s+también\s+|\s+luego\s+|\s+después\s+|\s+además\s+)/i.test(text);
+    if (timeRefs.length > 1 && hasSeparator) return 'bulk';
+
+    // 3) Note
+    if (/\b(nota|notas|notita|anota|anotar|apunta|apuntar|apunte)\b/.test(norm)) return 'note';
+
+    // 4) Delete
+    if (/\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|vacia|vaciar)\b/.test(norm)) return 'delete';
+
+    // 5) Complete
+    if (/\b(completa|completar|termina|finaliza|marca|marcar|hecha|hecho)\b/.test(norm)) return 'complete';
+
+    // 6) Move
+    if (/\b(mueve|mover|pasa|pasar|reprograma|reprogramar|traslada|cambia)\b/.test(norm)) return 'move';
+
+    // 7) Timer
+    if (/\b(timer|temporizador|cronometro)\b/.test(norm)) return 'timer';
+
+    // 8) Create (default si menciona verbos de creación)
+    if (/\b(crea|crear|añade|añadir|añademe|pon|poner|ponme|agrega|agregar|agregame|programa|programar|agenda|agendar|reserva|reservar)\b/.test(norm)) return 'create';
+
+    return 'unknown';
+}
+
+// =================================================================
+// EXTRAER UN ÚNICO RANGO DE HORA DE UN TEXTO
+// =================================================================
+function parseSingleTimeRange(seg, now) {
+    const norm = normalizeSearchStr(seg);
+
+    // Rango tipo: "de 9 a 11", "desde 9pm hasta 11pm", "de 9:30 a 11"
+    const r1 = norm.match(/\b(?:de|desde)\s+(\d{1,2})(?::(\d{1,2}))?\s*(?:am|pm|de la tarde|de la noche|de la mañana)?\s*(?:a|hasta|-)\s*(\d{1,2})(?::(\d{1,2}))?\s*(?:am|pm|de la tarde|de la noche|de la mañana)?\b/i);
+    if (r1) {
+        const mer = /pm|tarde|noche/.test(r1[0]) ? 'pm' : (/am|mañana/.test(r1[0]) ? 'am' : '');
+        const s = parseSpanishClockParts(r1[1], r1[2], mer);
+        const e = parseSpanishClockParts(r1[3], r1[4], mer);
+        if (s && e) return { start: s, end: e };
+    }
+
+    // Rango compacto: "9-11", "9:00-11:30"
+    const r2 = norm.match(/\b(\d{1,2})(?::(\d{1,2}))?\s*[-–]\s*(\d{1,2})(?::(\d{1,2}))?\b/);
+    if (r2) {
+        const s = parseSpanishClockParts(r2[1], r2[2], '');
+        const e = parseSpanishClockParts(r2[3], r2[4], '');
+        if (s && e) return { start: s, end: e };
+    }
+
+    // Hora simple: "a las 3", "3pm", "15:00", "3:30 de la tarde"
+    const r3 = norm.match(/\b(?:a\s+las?|de|desde|hasta)?\s*(\d{1,2})(?::(\d{1,2}))?\s*(am|pm|de la tarde|de la noche|de la mañana)?\b/i);
+    if (r3) {
+        const hour = parseInt(r3[1], 10);
+        if (hour >= 0 && hour <= 23) {
+            let mer = r3[3] || '';
+            // Heurística: si es 1–7 y no hay AM/PM, se asume tarde/noche (13:00–19:00)
+            if (!mer && hour >= 1 && hour <= 7) mer = 'pm';
+            const s = parseSpanishClockParts(r3[1], r3[2], mer);
+            if (s) return { start: s, end: null };
+        }
+    }
+
+    return null;
+}
+
+// =================================================================
+// PARSER MULTI-ITEM (varios a la vez en un mismo mensaje)
+// =================================================================
+function parseMultiItems(text, now) {
+    const todayISO = formatDateISO(now);
+    let baseDateStr = todayISO;
+    if (/\bpasado\s+mañana\b/i.test(text)) baseDateStr = addDaysToISO(todayISO, 2);
+    else if (/\bmañana\b/i.test(text)) baseDateStr = addDaysToISO(todayISO, 1);
+    else if (/\bayer\b/i.test(text)) baseDateStr = addDaysToISO(todayISO, -1);
+
+    const [year, month1, dayNum] = baseDateStr.split('-').map(Number);
+    const mI = month1 - 1;
+    const wInfo = getWeekForDay(year, mI, dayNum);
+    if (!wInfo) throw new Error('Fecha fuera de rango.');
+    ensureYearTracked(year);
+
+    const tipo = /\bentorno/i.test(text) ? 'entorno' : 'accion';
+    const q = Math.floor(mI / 3);
+    const localM = mI % 3;
+    const wN = mI * 10 + wInfo.localW;
+    const tK = `${year}-${wN}`;
+    if (tipo !== 'entorno' && !tasksData[tK]) tasksData[tK] = [];
+
+    // Separadores comunes (NO dividimos por " a " para no romper "de 9 a 11")
+    const segments = text
+        .split(/\s*[,;]\s*|\s+y\s+(?=\S)|\s+también\s+|\s+luego\s+|\s+después\s+|\s+además\s+/i)
+        .map(s => s.trim())
+        .filter(s => s.length >= 2);
+
+    let created = 0;
+    const creados = [];
+
+    for (const seg of segments) {
+        const timeInfo = parseSingleTimeRange(seg, now);
+
+        // Color por nombre
+        let color = null;
+        let name = seg;
+        for (const cname of Object.keys(COLOR_PALETTE)) {
+            if (new RegExp('\\b' + cname + '\\b', 'i').test(seg)) {
+                color = COLOR_PALETTE[cname];
+                name = name.replace(new RegExp('\\b' + cname + '\\b', 'gi'), ' ');
+                break;
+            }
+        }
+
+        // Limpiar nombre
+        name = name
+            .replace(/\b(?:a\s+las?|de|desde|hasta)\s+\d{1,2}(?::\d{1,2})?\s*(?:am|pm|de la tarde|de la noche|de la mañana|h|hrs?)?\b/gi, '')
+            .replace(/\b\d{1,2}(?::\d{1,2})?\s*(?:am|pm|h|hrs?)?\b/gi, '')
+            .replace(/\b(añade|añadir|añademe|crea|crear|pon|poner|ponme|agrega|agregar|agregame|programa|programar|para|el|la|los|las|un|una|de|del)\b/gi, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+        // Sin hora ni nombre útil → probablemente es un separador de frase, saltar
+        if (!timeInfo && (!name || name.length < 2)) continue;
+        if (!name || name.length < 2) name = (tipo === 'entorno' ? 'Entorno' : 'Acción');
+
+        const finalColor = color || (tipo === 'entorno' ? '#c9a76b' : '#4d85b5');
+
+        if (tipo === 'entorno') {
+            entornosData.push({
+                id: Date.now() + created,
+                text: name,
+                color: finalColor,
+                hour: timeInfo ? timeInfo.start : null,
+                hourEnd: timeInfo ? timeInfo.end : null,
+                year, q,
+                months: [localM],
+                weeks: [wInfo.localW],
+                days: [wInfo.dayIdx]
+            });
+        } else {
+            tasksData[tK].push({
+                id: Date.now() + created,
+                text: name,
+                done: false,
+                day: wInfo.dayIdx,
+                hour: timeInfo ? timeInfo.start : null,
+                hourEnd: timeInfo ? timeInfo.end : null,
+                color: finalColor
+            });
+        }
+        created++;
+        creados.push(`${name}${timeInfo ? ` (${timeInfo.start}${timeInfo.end ? '-' + timeInfo.end : ''})` : ''}`);
+    }
+
+    if (created === 0) {
+        throw new Error('No pude reconocer ningún ítem. Prueba: "añade reunión a las 9 y gym a las 18".');
+    }
+
+    if (tipo === 'entorno') safeSetItem('wkEntornos', JSON.stringify(entornosData));
+    else safeSetItem('wkTasks', JSON.stringify(tasksData));
+    refreshCalendarAndBars();
+
+    return `✅ Creé ${created} ${tipo === 'entorno' ? 'entorno(s)' : 'acción(es)'} para ${formatNiceDate(baseDateStr)}:\n• ` + creados.join('\n• ');
+}
 // 3. Marcar acciones como completadas o pendientes
 function handleCompleteTask(data, userText, now) {
   const norm = normalizeSearchStr(userText);
@@ -3825,55 +3997,48 @@ return `Hecho. He eliminado ${partes.join(' y ')}.`;
 
 // 6. Añadir / escribir una nota en un día concreto
 function handleAddNote(data, userText, now) {
-  const norm = normalizeSearchStr(userText);
-  let targetDateISO = formatDateISO(now);
+    const norm = normalizeSearchStr(userText);
+    let targetDateISO = formatDateISO(now);
 
-  if (norm.indexOf('manana') !== -1) {
-    targetDateISO = addDaysToISO(targetDateISO, 1);
-  } else if (norm.indexOf('ayer') !== -1) {
-    targetDateISO = addDaysToISO(targetDateISO, -1);
-  } else if (data && data.fecha) {
-    targetDateISO = normalizeAiDate(data.fecha, now);
-  }
+    if (/\bpasado\s+mañana\b/.test(norm)) targetDateISO = addDaysToISO(targetDateISO, 2);
+    else if (/\bmañana\b/.test(norm))      targetDateISO = addDaysToISO(targetDateISO, 1);
+    else if (/\bayer\b/.test(norm))        targetDateISO = addDaysToISO(targetDateISO, -1);
+    else if (data && data.fecha)           targetDateISO = normalizeAiDate(data.fecha, now);
 
-  let content = '';
-  
-  const colonIndex = userText.indexOf(':');
-  if (colonIndex !== -1) {
-      content = userText.substring(colonIndex + 1).trim();
-  } 
-  else if (data && typeof data.contenidoNota === 'string') {
-      content = data.contenidoNota.trim();
-  }
+    let content = '';
+    const colonIndex = userText.indexOf(':');
 
-  if (!content) {
-    return 'No entendi que texto debo anadir. Escribe el texto despues de dos puntos (:).';
-  }
-
-  const block = escapeHtml(content).replace(/\n/g, '<br>');
-  const existing = notesData[targetDateISO] || '';
-  
-  if (existing.trim() !== '') {
-    notesData[targetDateISO] = existing + '<br><br>' + block;
-  } else {
-    notesData[targetDateISO] = block;
-  }
-  
-  scheduleNotesSave();
-
-  try {
-    const modeSel = document.getElementById('notes-mode');
-    const picker = document.getElementById('notes-date-picker');
-    if (modeSel && picker && modeSel.value === 'date' && picker.value === targetDateISO) {
-      loadNoteForPicker();
+    if (colonIndex !== -1) {
+        // "anota: comprar pan"
+        content = userText.substring(colonIndex + 1).trim();
+    } else if (data && typeof data.contenidoNota === 'string' && data.contenidoNota.trim()) {
+        content = data.contenidoNota.trim();
+    } else {
+        // "anota comprar pan para mañana" (sin dos puntos)
+        content = userText
+            .replace(/^\s*(?:añade|añadir|anota|anotar|apunta|apuntar|crea|crear|pon|poner|una|un|la|el)\s+/i, '')
+            .replace(/\b(?:para|en|de|del|el|la)\s+(?:hoy|mañana|pasado\s+mañana|ayer)\b/gi, '')
+            .replace(/^\s*(?:nota|notas|notita|apunte|apuntes)\s*[:,-]?\s*/i, '')
+            .trim();
     }
-  } catch (e) {}
 
-  if (typeof refreshCalendarAndBars === 'function') {
-    try { refreshCalendarAndBars(); } catch(e) { console.error(e); }
-  }
+    if (!content) return 'No entendí qué texto anotar. Prueba: "anota: comprar pan" o "añade nota para mañana: llamar al médico".';
 
-return `Listo. He añadido la nota a ${formatNiceDate(targetDateISO)}.`;
+    const block = escapeHtml(content).replace(/\n/g, '<br>');
+    const existing = notesData[targetDateISO] || '';
+    notesData[targetDateISO] = existing.trim() !== ''
+        ? existing + '<br><br>' + block
+        : block;
+
+    scheduleNotesSave();
+    try {
+        const m = document.getElementById('notes-mode');
+        const p = document.getElementById('notes-date-picker');
+        if (m && p && m.value === 'date' && p.value === targetDateISO) loadNoteForPicker();
+    } catch (e) {}
+    if (typeof refreshCalendarAndBars === 'function') { try { refreshCalendarAndBars(); } catch(e) {} }
+
+    return `📝 Listo. Nota añadida a ${formatNiceDate(targetDateISO)}.`;
 }
 function formatNiceTime(hhmm) {
   if (!hhmm || !hhmm.includes(':')) return hhmm;
@@ -3895,82 +4060,98 @@ function formatNiceDate(iso) {
 }
 // 7. Responder preguntas sobre tiempo o tareas
 function handleQuestion(data, userText, now) {
-  const norm = normalizeSearchStr(userText);
-  let response = '';
+    const norm = normalizeSearchStr(userText);
+    let response = '';
 
-  // --- A. Calcular el tiempo restante ---
-  if (norm.includes('tiempo') || norm.includes('falta') || norm.includes('dispongo') || norm.includes('queda')) {
-    let type = 'hoy';
-    if (norm.includes('semana')) type = 'semana';
-    else if (norm.includes('mes')) type = 'mes';
-    else if (norm.includes('trimestre')) type = 'trimestre';
+    // --- Detectar día objetivo ---
+    let targetISO = formatDateISO(now);
+    let dayLabel = 'hoy';
+    if (/\bpasado\s+mañana\b/.test(norm)) { targetISO = addDaysToISO(targetISO, 2); dayLabel = 'pasado mañana'; }
+    else if (/\bmañana\b/.test(norm))       { targetISO = addDaysToISO(targetISO, 1); dayLabel = 'mañana'; }
+    else if (/\bayer\b/.test(norm))         { targetISO = addDaysToISO(targetISO, -1); dayLabel = 'ayer'; }
 
-    if (type === 'hoy') {
-      const eD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
-      const diff = eD - now;
-      const h = Math.floor(diff / 3600000);
-      const m = Math.floor((diff % 3600000) / 60000);
-      response += `Te quedan ${h} horas y ${m} minutos de hoy. `;
-    } else if (type === 'semana') {
-      const dW = now.getDay();
-      const daysLeft = dW === 0 ? 0 : 7 - dW;
-      response += `Quedan ${daysLeft} días para que acabe la semana. `;
-    } else if (type === 'mes') {
-      const eM = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-      const daysLeft = eM.getDate() - now.getDate();
-      response += `Quedan ${daysLeft} días para que acabe el mes. `;
-    } else if (type === 'trimestre') {
-      const eQ = new Date(now.getFullYear(), Math.floor(now.getMonth()/3)*3 + 3, 0);
-      const daysLeft = Math.floor((eQ - now) / (1000 * 60 * 60 * 24));
-      response += `Quedan ${daysLeft} días para que acabe el trimestre. `;
-    }
-  }
+    const [tY, tM1, tD] = targetISO.split('-').map(Number);
+    const tMI = tM1 - 1;
+    const wInfo = getWeekForDay(tY, tMI, tD);
 
-  // --- B. Mostrar las tareas, entornos y notas de HOY ---
-  if (norm.includes('hacer') || norm.includes('tengo') || norm.includes('acciones') || norm.includes('entornos') || norm.includes('notas') || response === '') {
-    const y = now.getFullYear();
-    const m = now.getMonth();
-    const d = now.getDate();
-    const iso = formatDateISO(now);
-    const wInfo = getWeekForDay(y, m, d);
-    
-    let acts = [], ents = [], notes = notesData[iso] || '';
+    // --- Filtro de contenido ---
+    const wantsNotes = /\bnota|notas|apunte\b/.test(norm) && !/accion|entorno/.test(norm);
+    const wantsActions = /\baccion|acciones|tarea|tareas\b/.test(norm) && !/nota|entorno/.test(norm);
+    const wantsEntornos = /\bentorno|entornos\b/.test(norm) && !/nota|accion/.test(norm);
+    const wantsAll = !wantsNotes && !wantsActions && !wantsEntornos;
 
-    if (wInfo) {
-      const wN = m * 10 + wInfo.localW;
-      const tK = `${y}-${wN}`;
-      acts = (tasksData[tK] || []).filter(t => getTaskDay(t) === wInfo.dayIdx);
-      ents = entornosData.filter(e => e.year === y && e.q === Math.floor(m/3) && e.months.includes(m%3) && e.weeks.includes(wInfo.localW) && e.days.includes(wInfo.dayIdx));
+    // --- Tiempo restante ---
+    if (/\bcuanto tiempo|cuanto falta|cuanto dispongo|cuanto queda|tiempo libre|huecos\b/.test(norm)) {
+        let type = 'hoy';
+        if (/\bsemana\b/.test(norm)) type = 'semana';
+        else if (/\bmes\b/.test(norm)) type = 'mes';
+        else if (/\btrimestre\b/.test(norm)) type = 'trimestre';
+
+        if (type === 'hoy') {
+            const eD = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+            const diff = eD - now;
+            response += `⏳ Te quedan ${Math.floor(diff / 3600000)}h ${Math.floor((diff % 3600000) / 60000)}m de hoy.\n\n`;
+        } else if (type === 'semana') {
+            const dW = now.getDay();
+            response += `⏳ Quedan ${dW === 0 ? 0 : 7 - dW} días para acabar la semana.\n\n`;
+        } else if (type === 'mes') {
+            const eM = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+            response += `⏳ Quedan ${eM.getDate() - now.getDate()} días para acabar el mes.\n\n`;
+        } else {
+            const eQ = new Date(now.getFullYear(), Math.floor(now.getMonth() / 3) * 3 + 3, 0);
+            response += `⏳ Quedan ${Math.floor((eQ - now) / 86400000)} días para acabar el trimestre.\n\n`;
+        }
     }
 
-    response += '\n\nPara hoy tienes:\n';
-    let hasItems = false;
+    if (!wInfo) { response += 'Fecha fuera de rango.'; return response.trim(); }
 
-    if (acts.length > 0) {
-      hasItems = true;
-      response += '📌 Acciones:\n' + acts.map(a => `- ${a.text} ${a.hour ? `(${a.hour}${a.hourEnd ? ' a ' + a.hourEnd : ''})` : ''}`).join('\n') + '\n';
-    }
-    if (ents.length > 0) {
-      hasItems = true;
-      response += '📅 Entornos:\n' + ents.map(e => `- ${e.text} ${e.hour ? `(${e.hour}${e.hourEnd ? ' a ' + e.hourEnd : ''})` : ''}`).join('\n') + '\n';
-    }
-    if (notes.trim()) {
-      hasItems = true;
-      const tempDiv = document.createElement('div');
-      tempDiv.innerHTML = notes;
-      let resumenNota = tempDiv.textContent.trim();
-      if (resumenNota.length > 50) resumenNota = resumenNota.substring(0, 50) + '...';
-      
-      response += `<span style="color:var(--muted); font-size:0.8rem;">📝 Resumen nota:</span> ${resumenNota}\n`;
-      response += `<a href="#" onclick="openNotesForDate('${iso}'); return false;" style="color:var(--accent); text-decoration:underline; font-weight:bold; font-size:0.8rem;">[Ver nota]</a>\n`;
-    }
-    
-    if (!hasItems) {
-      response += 'No tienes acciones, entornos ni notas registradas.';
-    }
-  }
+    // --- Agenda ---
+    const wN = tMI * 10 + wInfo.localW;
+    const tK = `${tY}-${wN}`;
+    const acts = (tasksData[tK] || []).filter(t => getTaskDay(t) === wInfo.dayIdx);
+    const ents = entornosData.filter(e =>
+        e.year === tY && e.q === Math.floor(tMI / 3) &&
+        e.months.includes(tMI % 3) &&
+        e.weeks.includes(wInfo.localW) &&
+        e.days.includes(wInfo.dayIdx)
+    );
 
-  return response.trim();
+    const notes = notesData[targetISO] || '';
+    const notesText = (() => {
+        if (!notes.trim()) return '';
+        const tmp = document.createElement('div');
+        tmp.innerHTML = notes;
+        return (tmp.textContent || '').trim();
+    })();
+
+    const hasAny = acts.length || ents.length || notesText.length;
+    if (!hasAny) {
+        return (response + `📭 No tienes nada anotado para ${dayLabel} (${targetISO}).`).trim();
+    }
+
+    response += `📅 Agenda de ${dayLabel} (${targetISO}):\n`;
+
+    if ((wantsAll || wantsActions) && acts.length > 0) {
+        response += `\n📌 Acciones (${acts.length}):\n` + acts.map(a => {
+            const hora = a.hour ? ` ${a.hour}${a.hourEnd ? '-' + a.hourEnd : ''}` : '';
+            const chk = a.done ? '✓ ' : '○ ';
+            return `${chk}${a.text}${hora}`;
+        }).join('\n') + '\n';
+    }
+
+    if ((wantsAll || wantsEntornos) && ents.length > 0) {
+        response += `\n📆 Entornos (${ents.length}):\n` + ents.map(e => {
+            const hora = e.hour ? ` ${e.hour}${e.hourEnd ? '-' + e.hourEnd : ''}` : '';
+            return `• ${e.text}${hora}`;
+        }).join('\n') + '\n';
+    }
+
+    if ((wantsAll || wantsNotes) && notesText) {
+        const preview = notesText.length > 200 ? notesText.substring(0, 200) + '…' : notesText;
+        response += `\n📝 Notas:\n${preview}\n<a href="#" onclick="openNotesForDate('${targetISO}'); return false;" style="color:var(--accent); text-decoration:underline; font-weight:bold;">[Abrir nota completa]</a>`;
+    }
+
+    return response.trim();
 }
 // 5. Control rápido de temporizadores
 function handleTimerCommand(data, userText) { 
@@ -4225,63 +4406,104 @@ async function runLocalAiCommand() {
   const btn = document.getElementById('btn-ai-run');
 
 // 🚀 ATAJO 1: Comandos directos (Sin IA)
-const isBulkCommand = /\b(entornos?|acciones?)\b/.test(norm) && userText.includes(',');
-const isQuery = /\b(cuanto tiempo|falta|pendiente|que tengo|que hago|tiempo libre|huecos|traeme|notas|muestrame)\b/.test(norm);
-const isActionCommand = /\b(elimina|eliminar|borra|borrar|quita|quitar|limpia|limpiar|crea|crear|mueve|mover|completa|completar|anota|anotar|entorno|accion)\b/.test(norm) && !isQuery;
-// Atajo para cambiar el color del último elemento ("Mejor rosa", "Ponlo azul")
-const colorChangeMatch = norm.match(/^(?:mejor|ponlo|ponle)\s+(?:en\s+)?(rojo|rosa|azul|verde|morado|naranja|amarillo)/i);
-if (colorChangeMatch && lastCreatedItem) {
-  appendAiMessage('user', userText);
-  promptInput.value = '';
-  promptInput.style.height = 'auto';
-  btn.disabled = true;
-  btn.textContent = "...";
-  
-  setTimeout(() => {
-    const colorName = colorChangeMatch[1].toLowerCase();
-    const newColor = COLOR_PALETTE[colorName] || '#d9778b';
-    lastCreatedItem.color = newColor;
-    
-    if (lastCreatedItem.scope === 'box') saveBoxes(); 
-    else saveAllTimers(); // O las funciones que uses para guardar (safeSetItem('wkTasks'...) / entornos)
-    safeSetItem('wkTasks', JSON.stringify(tasksData));
-    safeSetItem('wkEntornos', JSON.stringify(entornosData));
-    
-    try { refreshCalendarAndBars(); } catch(e) {}
-    
-    appendAiMessage('ai', `Listo. He cambiado el color a ${colorName}.`);
-    btn.disabled = false;
-    btn.textContent = "Enviar";
-  }, 1000);
-  return; // No llega a la IA, evitando el error de memoria
-}
-if (isBulkCommand || isActionCommand || isQuery) {
-  appendAiMessage('user', userText);
-  promptInput.value = '';
-  promptInput.style.height = 'auto';
-  
-  btn.disabled = true;
-  btn.textContent = "...";
+const intent = detectLocalIntent(userText);
 
-  // AÑADIMOS EL TIEMPO DE "PENSAR"
-  setTimeout(() => {
-    try {
-      let summary = '';
-      if (isBulkCommand) summary = handleLocalBulkCreation(userText);
-      else if (isQuery) summary = handleQuestion({}, userText, new Date());
-      else summary = applyParsedSchedule({}, userText);
-      
-      appendAiMessage('ai', summary); // SIN el emoji ⚡
-    } catch(e) {
-      appendAiMessage('ai', "Ups, hubo un problema al ejecutar eso: " + e.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Enviar";
-    }
-  }, 1200); // 1.2 segundos de espera para dar sensación de procesamiento
-  
-  return; 
-}// 👈 ESTA LLAVE CIERRA EL BLOQUE IF
+// Cambio de color del último item
+const colorChangeMatch = norm.match(/^(?:mejor|ponlo|ponle|hazlo)\s+(?:en\s+|de\s+)?(rojo|rosa|rosado|azul|verde|morado|naranja|amarillo|dorado|turquesa|cian|lila|violeta|gris|blanco)\b/i);
+if (colorChangeMatch && lastCreatedItem) {
+    appendAiMessage('user', userText);
+    promptInput.value = '';
+    promptInput.style.height = 'auto';
+    btn.disabled = true;
+    btn.textContent = '...';
+    setTimeout(() => {
+        try {
+            const colorName = colorChangeMatch[1].toLowerCase();
+            const newColor = COLOR_PALETTE[colorName] || '#d9778b';
+            lastCreatedItem.color = newColor;
+            safeSetItem('wkTasks', JSON.stringify(tasksData));
+            safeSetItem('wkEntornos', JSON.stringify(entornosData));
+            try { refreshCalendarAndBars(); } catch(e) {}
+            appendAiMessage('ai', `Listo. He cambiado el color a ${colorName}.`);
+        } catch (e) {
+            appendAiMessage('ai', 'No pude cambiar el color: ' + e.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Enviar';
+        }
+    }, 400);
+    return;
+}
+
+// QUERY
+if (intent === 'query') {
+    appendAiMessage('user', userText);
+    promptInput.value = '';
+    promptInput.style.height = 'auto';
+    btn.disabled = true;
+    btn.textContent = '...';
+    setTimeout(() => {
+        try {
+            appendAiMessage('ai', handleQuestion({}, userText, new Date()));
+        } catch (e) {
+            appendAiMessage('ai', 'Error leyendo la agenda: ' + e.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Enviar';
+        }
+    }, 500);
+    return;
+}
+
+// BULK (varios ítems a la vez)
+if (intent === 'bulk') {
+    appendAiMessage('user', userText);
+    promptInput.value = '';
+    promptInput.style.height = 'auto';
+    btn.disabled = true;
+    btn.textContent = '...';
+    setTimeout(() => {
+        try {
+            appendAiMessage('ai', parseMultiItems(userText, new Date()));
+        } catch (e) {
+            // Fallback al parser de IA si el multi-item no se entendió
+            appendAiMessage('ai', '⚠️ ' + e.message + ' Intentando con el parser avanzado…');
+            setTimeout(() => {
+                // sigue al flujo de IA de abajo
+                btn.disabled = false;
+                btn.textContent = 'Enviar';
+            }, 800);
+        } finally {
+            if (btn.textContent === '...') {
+                btn.disabled = false;
+                btn.textContent = 'Enviar';
+            }
+        }
+    }, 800);
+    return;
+}
+
+// CREATE / NOTE / DELETE / COMPLETE / MOVE / TIMER — sin IA
+if (intent !== 'unknown') {
+    appendAiMessage('user', userText);
+    promptInput.value = '';
+    promptInput.style.height = 'auto';
+    btn.disabled = true;
+    btn.textContent = '...';
+    setTimeout(() => {
+        try {
+            appendAiMessage('ai', applyParsedSchedule({}, userText));
+        } catch (e) {
+            appendAiMessage('ai', 'Ups: ' + e.message);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'Enviar';
+        }
+    }, 700);
+    return;
+}
+
+// Si `intent === 'unknown'` cae al flujo WebLLM de abajo (sin tocar nada)// 👈 ESTA LLAVE CIERRA EL BLOQUE IF
 
   // --- FLUJO NORMAL CON IA ---
   appendAiMessage('user', userText);

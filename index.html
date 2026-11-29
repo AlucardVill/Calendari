@@ -3303,8 +3303,15 @@ function extractFallbackFromPrompt(userText, now) {
   }
 
   if (!endHHMM) {
+    const untilMatch = text.match(/\bhasta\s+(?:las?\s+)?(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?|de\s+la\s+(?:mañana|tarde|noche|madrugada))?/i);
+    if (untilMatch) {
+      endHHMM = parseSpanishClockParts(untilMatch[1], untilMatch[2], untilMatch[3]);
+    }
+  }
+
+  if (!endHHMM) {
     if (/\bhora y media\b/.test(text)) {
-      durationMins = 90;
+      durationMins = 90;  
     } else if (/\bmedia hora\b/.test(text)) {
       durationMins = 30;
     } else {
@@ -3382,8 +3389,15 @@ function handleDivideDay(data, userText, now) {
     ? fallback.durationMins
     : (Number(data.duracionMinutos) > 0 ? Number(data.duracionMinutos) : 120);
 
-  const countMatch = norm.match(/\b(\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez)\s+(?:entornos?|acciones?|tareas?|bloques?|sesiones?)\b/);
-  const count = countMatch ? Math.max(1, Math.round(parseSpanishWordNumber(countMatch[1]))) : 0;
+  const countMatch = norm.match(/\b(\d+|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|varias|varios)\s+(?:entornos?|acciones?|tareas?|bloques?|sesiones?)\b/);
+  let count = 0;
+  if (countMatch) {
+    if (countMatch[1] === 'varias' || countMatch[1] === 'varios') {
+      count = 0; // 0 significa "crea todos los que quepan en el rango"
+    } else {
+      count = Math.max(1, Math.round(parseSpanishWordNumber(countMatch[1])));
+    }
+  }
 
   let startMins = fallback.startHHMM
     ? hhmmToMinutes(fallback.startHHMM)

@@ -3967,41 +3967,35 @@ async function runLocalAiCommand() {
     const hoyISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const horaActual = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-const systemPrompt = 'Eres el asistente de calendario y temporizadores. Hoy es ' + dias[now.getDay()] + ' ' + hoyISO + ', hora actual ' + horaActual + '.\n' +
-'Convierte la orden del usuario exclusivamente en un objeto JSON válido:\n' +
-'{\n' +
-'  "accionIA": "crear" | "dividir_dia" | "mover" | "completar" | "eliminar" | "temporizador" | "nota",\n' +
-'  "tipo": "entorno" o "accion",\n' +
-'  "titulo": "nombre limpio de la actividad o temporizador",\n' +
-'  "fecha": "YYYY-MM-DD",\n' +
-'  "fechaDestino": "YYYY-MM-DD" o null,\n' +
-'  "horaInicio": "HH:MM" en 24h o null,\n' +
-'  "horaFin": "HH:MM" en 24h o null,\n' +
-'  "horaDestino": "HH:MM" en 24h o null,\n' +
-'  "duracionMinutos": número entero o null,\n' +
-'  "soloPendientes": false,\n' +
-'  "color": "#RRGGBB" o null,\n' +
-'  "alcance": "dia" | "mes" | "trimestre",\n' +
-'  "diasSemana": [],\n' +
-'  "contenidoNota": "texto literal que debe quedar escrito en la nota (solo si accionIA = nota)" o null\n' +
-'}\n' +
-'Reglas estrictas:\n' +
-'1. Detecta la intención en "accionIA": crear, dividir_dia (bloques repetidos en un día), mover (reprogramar), completar (marcar hecha), eliminar (borrar), temporizador o nota.\n' +
-'2. Si dice "entorno", tipo="entorno". Si no, tipo="accion". Para "nota", tipo="accion".\n' +
-'3. Si dice "a partir de ahora", pon "fecha": "' + hoyISO + '" y "horaInicio": "' + horaActual + '".\n' +
-'4. "de dos horas" = "duracionMinutos": 120. "3 de la tarde" = "15:00".\n' +
-'5. Si el usuario pide AÑADIR/ESCRIBIR/APUNTAR una NOTA a un día, accionIA="nota", rellena "contenidoNota" con el texto exacto que debe quedar escrito, y "fecha" con el día objetivo en YYYY-MM-DD.\n' +
-'6. En "contenidoNota" nunca incluyas el prefijo "añade", "escribe", "apunta"... solo el texto final.\n' +
-'7. En "contenidoNota" debes copiar EXACTAMENTE el texto que el usuario escribió después de los dos puntos (:). No inventes nombres, ni añadas etiquetas HTML como <div>, ni uses corchetes [].',
-'Responde SOLO con el JSON.';
-
- const reply = await engine.chat.completions.create({
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: userText }
-      ],
-      temperature: 0.1
-    });
+const systemPrompt = [
+  'Eres el asistente de calendario y temporizadores. Hoy es ' + dias[now.getDay()] + ' ' + hoyISO + ', hora actual ' + horaActual + '.',
+  'Convierte la orden del usuario exclusivamente en un objeto JSON válido:',
+  '{',
+  '  "accionIA": "crear" | "dividir_dia" | "mover" | "completar" | "eliminar" | "temporizador" | "nota",',
+  '  "tipo": "entorno" o "accion",',
+  '  "titulo": "nombre limpio de la actividad o temporizador",',
+  '  "fecha": "YYYY-MM-DD",',
+  '  "fechaDestino": "YYYY-MM-DD" o null,',
+  '  "horaInicio": "HH:MM" en 24h o null,',
+  '  "horaFin": "HH:MM" en 24h o null,',
+  '  "horaDestino": "HH:MM" en 24h o null,',
+  '  "duracionMinutos": numero entero o null,',
+  '  "soloPendientes": false,',
+  '  "color": "#RRGGBB" o null,',
+  '  "alcance": "dia" | "mes" | "trimestre",',
+  '  "diasSemana": [],',
+  '  "contenidoNota": "texto literal que debe quedar escrito en la nota" o null',
+  '}',
+  'Reglas estrictas:',
+  '1. Detecta la intencion en "accionIA": crear, dividir_dia, mover, completar, eliminar, temporizador o nota.',
+  '2. Si dice "entorno", tipo="entorno". Si no, tipo="accion". Para "nota", tipo="accion".',
+  '3. Si dice "a partir de ahora", pon "fecha": "' + hoyISO + '" y "horaInicio": "' + horaActual + '".',
+  '4. "de dos horas" = "duracionMinutos": 120. "3 de la tarde" = "15:00".',
+  '5. Si el usuario pide ANOTAR o ESCRIBIR una NOTA a un dia, accionIA="nota", rellena "contenidoNota" con el texto exacto, y "fecha" con el dia objetivo en YYYY-MM-DD.',
+  '6. En "contenidoNota" solo pon el texto final, sin el prefijo "anade" o "escribe".',
+  '7. En "contenidoNota" debes copiar EXACTAMENTE el texto que el usuario escribió después de los dos puntos (:). No inventes nombres, ni añadas etiquetas HTML como div, ni uses corchetes [].',
+  'Responde SOLO con el JSON.'
+].join('\n');
 
     const raw = reply.choices[0].message.content || '';
     const start = raw.indexOf('{');

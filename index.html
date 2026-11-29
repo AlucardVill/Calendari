@@ -3834,9 +3834,6 @@ function handleAddNote(data, userText, now) {
 
 // 5. Control rápido de temporizadores
 function handleTimerCommand(data, userText) { 
-
-// 5. Control rápido de temporizadores
-function handleTimerCommand(data, userText) {
   const norm = normalizeSearchStr(userText);
   const action = /\b(deten|detener|para|parar|pausa|pausar|stop)\b/.test(norm)
     ? 'detener'

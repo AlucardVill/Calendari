@@ -3904,7 +3904,12 @@ function handleQuestion(data, userText, now) {
       hasItems = true;
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = notes;
-      response += `📝 Notas:\n${tempDiv.textContent.trim()}\n`;
+      let resumenNota = tempDiv.textContent.trim();
+      if (resumenNota.length > 50) resumenNota = resumenNota.substring(0, 50) + '...';
+      
+      // Aquí el enlace es simplemente "[Ver nota]" con subrayado
+      response += `<span style="color:var(--muted); font-size:0.8rem;">📝 Resumen nota:</span> ${resumenNota}\n`;
+      response += `<a href="#" onclick="openNotesForDate('${iso}'); return false;" style="color:var(--accent); text-decoration:underline; font-weight:bold; font-size:0.8rem;">[Ver nota]</a>\n`;
     }
     
     if (!hasItems) {
@@ -3932,7 +3937,30 @@ function handleTimerCommand(data, userText) {
 
   return `Comando de temporizador detectado (${action}${timerName ? `: "${timerName}"` : ''}), pendiente de conectar con las funciones de temporizadores de tu app.`;
 }
+window.openNotesForDate = function(dateStr) {
+  // 1. Cerramos el modal de la IA
+  if (typeof closeModal === 'function') {
+    closeModal();
+  }
 
+  // 2. Abrimos el modal de Notas
+  if (typeof openNotesModal === 'function') {
+    openNotesModal();
+  }
+
+  // 3. Le decimos que cargue la fecha exacta que tocamos
+  setTimeout(() => {
+    const modeSel = document.getElementById('notes-mode');
+    const picker = document.getElementById('notes-date-picker');
+    if (modeSel && picker) {
+      modeSel.value = 'date';
+      picker.value = dateStr;
+      if (typeof toggleNotesMode === 'function') {
+        toggleNotesMode();
+      }
+    }
+  }, 150);
+};
 function applyParsedSchedule(data, userText) {
   const now = new Date();
   const intent = detectAiIntent(data, userText);
@@ -4098,11 +4126,11 @@ async function runLocalAiCommand() {
     const parsed = JSON.parse(raw.slice(start, end + 1));
     const summary = applyParsedSchedule(parsed, userText);
 
-    feedback.textContent = summary;
+       feedback.innerHTML = String(summary).replace(/\n/g, '<br>');
     feedback.style.display = 'block';
     promptInput.value = '';
   } catch (err) {
-    feedback.textContent = "Error: " + (err.message || err);
+    feedback.innerHTML = "Error: " + (err.message || err);
     feedback.style.display = 'block';
   } finally {
     isAiBusy = false;

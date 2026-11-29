@@ -4113,16 +4113,123 @@ function applyParsedSchedule(data, userText) {
   const rango = horaInicio ? (horaFin ? `${horaInicio} - ${horaFin}` : horaInicio) : 'Todo el día';
   return `${tipo === 'entorno' ? 'Entorno' : 'Acción'} "${titulo}" creado para ${baseDateStr} (${rango}).`;
 }
+function handleLocalBulkCreation(userText) {
+    const now = new Date();
+    const todayISO = formatDateISO(now);
+    const [year, month1, dayNum] = todayISO.split('-').map(Number);
+    const mI = month1 - 1;
+    const wInfo = getWeekForDay(year, mI, dayNum);
+    if (!wInfo) return "Error: fecha fuera de rango.";
 
+    const isEntorno = /entorno/i.test(userText);
+    // Quitamos la palabra "crea entorno(s):" del principio
+    const itemsStr = userText.replace(/crea\s+(entornos?|acciones?):?/i, '');
+    const items = itemsStr.split(',').map(s => s.trim()).filter(Boolean);
+
+    let createdCount = 0;
+
+    items.forEach(item => {
+        // Regex para leer: "Nombre (color) 10:00 11:00" o "Nombre color 10:00 a 11:00"
+        let match = item.match(/([^(]+)(?:\(([^)]+)\))?\s*(\d{1,2}:\d{2})?\s*(?:a|-|hasta)?\s*(\d{1,2}:\d{2})?/i);
+        if (!match) return;
+
+        let name = match[1].trim();
+        let colorStr = match[2] ? match[2].trim().toLowerCase() : '';
+        let horaInicio = match[3] || null;
+        let horaFin = match[4] || null;
+
+        // Si no puso el color entre paréntesis, intentamos buscarlo en el nombre
+        if (!colorStr) {
+            for (let c in COLOR_PALETTE) {
+                if (name.toLowerCase().includes(c)) {
+                    colorStr = c;
+                    name = name.replace(new RegExp(c, 'gi'), '').trim();
+                    break;
+                }
+            }
+        }
+
+        // Asignamos el color hexadecimal
+        let color = COLOR_PALETTE[colorStr] || (isEntorno ? '#c9a76b' : '#4d85b5');
+        if (!name) name = isEntorno ? 'Entorno' : 'Acción';
+
+        if (isEntorno) {
+            entornosData.push({
+                id: Date.now() + createdCount,
+                text: name,
+                color,
+                hour: horaInicio,
+                hourEnd: horaFin,
+                year,
+                q: Math.floor(mI / 3),
+                months: [mI % 3],
+                weeks: [wInfo.localW],
+                days: [wInfo.dayIdx]
+            });
+        } else {
+            const wN = mI * 10 + wInfo.localW;
+            const tK = `${year}-${wN}`;
+            if (!tasksData[tK]) tasksData[tK] = [];
+            tasksData[tK].push({
+                id: Date.now() + createdCount,
+                text: name,
+                done: false,
+                day: wInfo.dayIdx,
+                hour: horaInicio,
+                hourEnd: horaFin,
+                color
+            });
+        }
+        createdCount++;
+    });
+
+    if (createdCount === 0) return "No entendí el formato. Usa: Nombre (color) 10:00 11:00, separado por comas.";
+
+    if (isEntorno) safeSetItem('wkEntornos', JSON.stringify(entornosData));
+    else safeSetItem('wkTasks', JSON.stringify(tasksData));
+
+    refreshCalendarAndBars();
+    return `Se crearon ${createdCount} ${isEntorno ? 'entornos' : 'acciones'} al instante. ⚡`;
+}
 async function runLocalAiCommand() {
   if (isAiBusy) return;
   const promptInput = document.getElementById('inp-ai-prompt');
   const userText = promptInput.value.trim();
   if (!userText) return;
 
+  const norm = normalizeSearchStr(userText);
+
+  // 🚀 ATAJO 1: Comandos directos (Sin IA, velocidad instantánea)
+  
+  // 1A. Creación rápida de LISTAS (separadas por comas)
+  const isBulkCommand = /\b(entornos?|acciones?)\b/.test(norm) && userText.includes(',');
+  if (isBulkCommand) {
+    appendAiMessage('user', userText);
+    promptInput.value = '';
+    promptInput.style.height = 'auto';
+    const summary = handleLocalBulkCreation(userText);
+    setTimeout(() => appendAiMessage('ai', summary), 100);
+    return; // Termina aquí, no gasta IA
+  }
+
+  // 1B. Comandos directos simples (crear, eliminar, etc.)
+  const isActionCommand = /\b(elimina|borra|crea|mueve|completa|anota|entorno|accion)\b/.test(norm) && !/\b(como|que|cuanto|puedo)\b/.test(norm);
+  if (isActionCommand && !norm.includes('temporizador')) {
+    appendAiMessage('user', userText);
+    promptInput.value = '';
+    promptInput.style.height = 'auto';
+    try {
+      const summary = applyParsedSchedule({}, userText);
+      setTimeout(() => appendAiMessage('ai', summary + ' ⚡'), 100);
+      return; // Termina aquí, no gasta batería en la IA
+    } catch(e) {
+      // Si falla el atajo, dejamos que la IA lo intente
+    }
+  }  
+
   const btn = document.getElementById('btn-ai-run');
   
-  // 1. Mostrar el mensaje del usuario en el chat
+  // Mostrar el mensaje del usuario
   appendAiMessage('user', userText);
   promptInput.value = '';
   promptInput.style.height = 'auto';
@@ -4138,37 +4245,16 @@ async function runLocalAiCommand() {
     const hoyISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const horaActual = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-   const systemPrompt = [
-      'Eres el asistente personal de calendario y tiempo del usuario. Hoy es ' + dias[now.getDay()] + ' ' + hoyISO + ', hora actual ' + horaActual + '.',
-      'Tu trabajo es doble:',
-      'A) CHARLAR: Si el usuario te saluda, se despide, agradece o hace una pregunta general no relacionada con su tiempo o agenda, respóndele de forma amigable, breve y natural en texto plano (NO uses JSON).',
-      'B) ACCIONES: Si el usuario te pide crear, mover, completar, eliminar tareas/entornos/notas, o pregunta por su tiempo/agenda, responde ÚNICAMENTE con un objeto JSON válido con esta estructura:',
-      '{',
-      '  "accionIA": "crear" | "dividir_dia" | "mover" | "completar" | "eliminar" | "temporizador" | "nota" | "pregunta",',
-      '  "tipo": "entorno" o "accion",',
-      '  "titulo": "nombre limpio de la actividad",',
-      '  "fecha": "YYYY-MM-DD",',
-      '  "fechaDestino": "YYYY-MM-DD" o null,',
-      '  "horaInicio": "HH:MM" en 24h o null,',
-      '  "horaFin": "HH:MM" en 24h o null,',
-      '  "horaDestino": "HH:MM" en 24h o null,',
-      '  "duracionMinutos": numero entero o null,',
-      '  "soloPendientes": false,',
-      '  "color": "#RRGGBB" o null,',
-      '  "alcance": "dia" | "mes" | "trimestre",',
-      '  "diasSemana": [],',
-      '  "contenidoNota": "texto literal" o null',
-      '}',
-      'Reglas estrictas:',
-      '1. Detecta la intencion en "accionIA": crear, dividir_dia, mover, completar, eliminar, temporizador, nota o pregunta.',
-      '2. Si dice "entorno", tipo="entorno". Si no, tipo="accion". Para "nota" o "pregunta", tipo="accion".',
-      '3. Si dice "a partir de ahora", pon "fecha": "' + hoyISO + '" y "horaInicio": "' + horaActual + '".',
-      '4. "de dos horas" = "duracionMinutos": 120. "3 de la tarde" = "15:00".',
-      '5. Si el usuario pide ANOTAR o ESCRIBIR una NOTA a un dia, accionIA="nota", rellena "contenidoNota" con el texto exacto, y "fecha" con el dia objetivo en YYYY-MM-DD.',
-      '6. En "contenidoNota" solo pon el texto final, sin el prefijo "anade" o "escribe".',
-      '7. En "contenidoNota" debes copiar EXACTAMENTE el texto que el usuario escribió después de los dos puntos (:). No inventes nombres, ni añadas etiquetas HTML como div, ni uses corchetes [].',
-      '8. Si el usuario hace una PREGUNTA (ej. "cuánto tiempo me falta", "qué tengo que hacer hoy"), usa accionIA="pregunta".',
-      'Responde SOLO con el JSON.'
+    const systemPrompt = [
+      'Eres un asistente de agenda. Hoy es ' + dias[now.getDay()] + ' ' + hoyISO + ', hora ' + horaActual + '.',
+      'Si el usuario saluda o charla, responde en texto normal.',
+      'Si pide una acción de calendario, responde SOLO con este JSON:',
+      '{"accionIA":"crear|mover|completar|eliminar|temporizador|nota|pregunta|dividir_dia", "tipo":"entorno|accion", "titulo":"nombre", "fecha":"YYYY-MM-DD", "horaInicio":"HH:MM", "horaFin":"HH:MM", "duracionMinutos":0, "color":"#000000", "contenidoNota":"texto"}',
+      'Reglas: 1. "entorno" si lo dice, si no "accion".',
+      '2. Si dice "ahora", usa fecha ' + hoyISO + ' y hora ' + horaActual + '.',
+      '3. "2 horas"=120. "3 tarde"=15:00.',
+      '4. Nota: usa accionIA:"nota" y el texto exacto en "contenidoNota".',
+      '5. Preguntas de agenda = accionIA:"pregunta".'
     ].join('\n');
 
     const reply = await engine.chat.completions.create({
@@ -4179,32 +4265,37 @@ async function runLocalAiCommand() {
       temperature: 0.1
     });
 
-    const raw = reply.choices[0].message.content || '';
-    const start = raw.indexOf('{');
-    const end = raw.lastIndexOf('}');
-    
-    // 1. Si no hay llaves, es una charla normal. Mostramos el texto tal cual.
+    let raw = reply.choices[0].message.content || '';
+    let start = raw.indexOf('{');
+    let end = raw.lastIndexOf('}');
+
+    // 🛠️ REPARADOR DE JSON: Si el modelo olvidó cerrar la llave, se la ponemos
+    if (start !== -1 && end === -1) {
+        raw += '}';
+        end = raw.length - 1;
+    }
+
     if (start === -1 || end === -1 || end < start) {
        appendAiMessage('ai', raw); 
        return;
     }
 
-    // 2. Hay llaves. Intentamos parsear el JSON.
     try {
-      const jsonString = raw.slice(start, end + 1);
-      const parsed = JSON.parse(jsonString);
+      let jsonString = raw.slice(start, end + 1);
+      // Limpiamos comas extra antes de la llave de cierre
+      jsonString = jsonString.replace(/,\s*}/g, '}');
       
-      // Comprobamos que de verdad sea una acción para nuestro calendario
-      if (parsed.accionIA) {
-        const summary = applyParsedSchedule(parsed, userText);
-        appendAiMessage('ai', summary);
-      } else {
-        // Era un JSON de ejemplo o algo inesperado, mostramos el texto raw
-        appendAiMessage('ai', raw);
-      }
+      const parsed = JSON.parse(jsonString);
+      const summary = applyParsedSchedule(parsed, userText);
+      appendAiMessage('ai', summary);
     } catch(e) {
-      // Si falló el JSON (ej. el modelo alucinó las llaves), mostramos su texto
-      appendAiMessage('ai', raw);
+      // 🚀 ATAJO 2 (Fallback): Si el JSON falla, usamos el procesador de texto local
+      try {
+          const summary = applyParsedSchedule({}, userText);
+          appendAiMessage('ai', summary + ' *(procesado localmente)*');
+      } catch (localErr) {
+          appendAiMessage('ai', raw); // Si todo falla, mostramos su texto
+      }
     }
 
   } catch (err) {

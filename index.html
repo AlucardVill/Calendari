@@ -1771,9 +1771,26 @@ function openNotesModal() {
     c.style.display = 'flex';
     switchPanelState('modal-content-notes');
     const sM = localStorage.getItem('wkNotesLastMode') || 'date';
-    const sD = localStorage.getItem('wkNotesLastDate') || '';
     document.getElementById('notes-mode').value = sM;
-    document.getElementById('notes-date-picker').value = sD || '';
+    // Siempre arrancamos sin filtro de fecha
+    document.getElementById('notes-date-picker').value = '';
+    localStorage.removeItem('wkNotesLastDate');
+    
+    // --- DIAGNÓSTICO PARA EL TELÉFONO ---
+    let report = "🔍 Chequeo de notas en tu teléfono:\n\n";
+    let countDias = 0;
+    for (let k in notesData) {
+        if (k === 'general' || k === 'projects') continue;
+        countDias++;
+        let tipo = Array.isArray(notesData[k]) ? "✅ Array (" + notesData[k].length + " notas)" : "⚠️ " + typeof notesData[k];
+        report += k + ": " + tipo + "\n";
+    }
+    if (countDias === 0) {
+        report += "❌ No se encontraron notas de fechas guardadas en la memoria.";
+    }
+    alert(report);
+    // ------------------------------------
+
     toggleNotesMode();
     _updateNotesDateClearBtn();
     document.getElementById('main-modal-card').classList.add('wide');

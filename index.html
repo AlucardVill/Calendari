@@ -2037,7 +2037,7 @@ function renderNotesList() {
         }
 
         let h = '';
-        items.forEach(({ note, dateKey }) => {
+          items.forEach(({ note, dateKey, type }) => {
             let preview = extractPreviewText(note.html, 120);
             if (!preview) preview = '(sin contenido)';
                  const dateLabel = getNotesDateLabel(dateKey);

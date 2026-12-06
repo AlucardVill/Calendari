@@ -1999,32 +1999,41 @@ function renderNotesList() {
 }
 
 function openNoteEditor(noteId) {
-    const found = findNoteById(noteId);
-    if (!found) return;
-    currentDateNoteId = found.note.id;
+    try {
+        const found = findNoteById(noteId);
+        if (!found) { alert("No se encontró la nota."); return; }
+        currentDateNoteId = found.note.id;
 
-    const ta = document.getElementById('notes-main-textarea');
-    const editorView = document.getElementById('notes-editor-view');
-    const listView = document.getElementById('notes-list-view');
-    const header = document.getElementById('notes-editor-header');
-    const titleEl = document.getElementById('notes-editor-title');
-    const dateEl = document.getElementById('notes-editor-date');
-    const toolbar = document.querySelector('.notes-format-toolbar');
-    const timeBtn = document.querySelector('.notes-time-btn');
+        const ta = document.getElementById('notes-main-textarea');
+        const editorView = document.getElementById('notes-editor-view');
+        const listView = document.getElementById('notes-list-view');
+        const header = document.getElementById('notes-editor-header');
+        const titleEl = document.getElementById('notes-editor-title');
+        const dateEl = document.getElementById('notes-editor-date');
+        const toolbar = document.querySelector('.notes-format-toolbar');
+        const timeBtn = document.querySelector('.notes-time-btn');
 
-    listView.style.display = 'none';
-    editorView.style.display = 'flex';
-    header.style.display = 'flex';
-    if (toolbar) toolbar.style.display = 'flex';
-    if (timeBtn) timeBtn.style.display = 'flex';
+        if (!editorView || !ta) {
+            alert("⚠️ Falta el HTML del editor. Revisa el Paso 2.");
+            return;
+        }
 
-    ta.innerHTML = found.note.html || '';
-    ta.style.display = 'block';
-    if (titleEl) titleEl.textContent = found.note.title || 'Sin título';
-    if (dateEl) dateEl.textContent = getNotesDateLabel(found.dateKey);
+        if (listView) listView.style.display = 'none';
+        editorView.style.display = 'flex';
+        if (header) header.style.display = 'flex';
+        if (toolbar) toolbar.style.display = 'flex';
+        if (timeBtn) timeBtn.style.display = 'flex';
 
-    undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML;
-    setTimeout(() => { try { ta.focus(); } catch(_) {} }, 80);
+        ta.innerHTML = found.note.html || '';
+        ta.style.display = 'block';
+        if (titleEl) titleEl.textContent = found.note.title || 'Sin título';
+        if (dateEl) dateEl.textContent = getNotesDateLabel(found.dateKey);
+
+        undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML;
+        setTimeout(() => { try { ta.focus(); } catch(_) {} }, 80);
+    } catch (err) {
+        alert("⚠️ Error al abrir la nota:\n" + err.message);
+    }
 }
 function closeNotesEditorToList() {
     saveMainNote();

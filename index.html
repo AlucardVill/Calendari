@@ -1772,25 +1772,8 @@ function openNotesModal() {
     switchPanelState('modal-content-notes');
     const sM = localStorage.getItem('wkNotesLastMode') || 'date';
     document.getElementById('notes-mode').value = sM;
-    // Siempre arrancamos sin filtro de fecha
-    document.getElementById('notes-date-picker').value = '';
+    document.getElementById('notes-date-picker').value = ''; 
     localStorage.removeItem('wkNotesLastDate');
-    
-    // --- DIAGNÓSTICO PARA EL TELÉFONO ---
-    let report = "🔍 Chequeo de notas en tu teléfono:\n\n";
-    let countDias = 0;
-    for (let k in notesData) {
-        if (k === 'general' || k === 'projects') continue;
-        countDias++;
-        let tipo = Array.isArray(notesData[k]) ? "✅ Array (" + notesData[k].length + " notas)" : "⚠️ " + typeof notesData[k];
-        report += k + ": " + tipo + "\n";
-    }
-    if (countDias === 0) {
-        report += "❌ No se encontraron notas de fechas guardadas en la memoria.";
-    }
-    alert(report);
-    // ------------------------------------
-
     toggleNotesMode();
     _updateNotesDateClearBtn();
     document.getElementById('main-modal-card').classList.add('wide');
@@ -1948,10 +1931,11 @@ function getNotesDateLabel(dateKey) {
 }
 
 function renderNotesList() {
-    const listEl = document.getElementById('notes-list');
-    if (!listEl) return;
-    const items = getFilteredNotes();
-    const dateFilter = document.getElementById('notes-date-picker').value || '';
+    try {
+        const listEl = document.getElementById('notes-list');
+        if (!listEl) return;
+        const items = getFilteredNotes();
+        const dateFilter = document.getElementById('notes-date-picker').value || '';
 
     // Contador junto al buscador
     const badge = document.getElementById('notes-count-badge');
@@ -1991,7 +1975,11 @@ function renderNotesList() {
             </div>
         </div>`;
     });
-    listEl.innerHTML = h;
+        listEl.innerHTML = h;
+    } catch (err) {
+        alert("⚠️ Error dibujando la lista de notas:\n" + err.message);
+        console.error(err);
+    }
 }
 
 function openNoteEditor(noteId) {

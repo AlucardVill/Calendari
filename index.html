@@ -1347,15 +1347,15 @@ body.focus-mode #focus-frame {
       <option value="general">Generales</option>
       <option value="projects">Proyectos</option>
     </select>
-<input type="date" id="notes-date-picker" style="display:none; flex:0 0 auto; background:var(--input-bg); color:var(--text); border:1px solid var(--border-input); padding:6px 10px; border-radius:8px; outline:none; font-family:inherit; font-size:0.78rem;" onchange="onNotesDatePickerChange()">
-<button id="notes-date-clear" onclick="clearNotesDate()" title="Ver todas las notas" style="display:none; background:var(--item-bg); border:1px solid var(--border-input); color:var(--muted); width:30px; height:30px; border-radius:8px; cursor:pointer; align-items:center; justify-content:center; flex-shrink:0; padding:0;">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" style="width:10px; height:10px; display:block;"><path d="M6 6l12 12M18 6l-12 12"/></svg>
-</button>      
+    <input type="date" id="notes-date-picker" style="display:none; flex:0 0 auto; background:var(--input-bg); color:var(--text); border:1px solid var(--border-input); padding:6px 10px; border-radius:8px; outline:none; font-family:inherit; font-size:0.78rem;" onchange="onNotesDatePickerChange()">
+    <button id="notes-date-clear" onclick="clearNotesDate()" title="Ver todas las notas" style="display:none; background:var(--item-bg); border:1px solid var(--border-input); color:var(--muted); width:30px; height:30px; border-radius:8px; cursor:pointer; align-items:center; justify-content:center; flex-shrink:0; padding:0;">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" style="width:10px; height:10px; display:block;"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+    </button>
   </div>
 
-  <!-- VISTA LISTA (modo Por Fecha) -->
+  <!-- VISTA LISTA -->
   <div id="notes-list-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
-<div class="notes-search-wrap">
+    <div class="notes-search-wrap">
       <svg class="notes-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
       <input id="notes-search-input" type="text" class="notes-search-input" placeholder="Buscar notas..." autocomplete="off" oninput="onNotesSearchInput()" onkeydown="if(event.key==='Escape'){clearNotesSearch();}">
       <span id="notes-count-badge" style="display:none; font-size:0.62rem; font-weight:600; color:var(--muted); white-space:nowrap; padding:0 4px; flex-shrink:0;"></span>
@@ -1363,11 +1363,19 @@ body.focus-mode #focus-frame {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M6 6l12 12M18 6l-12 12"/></svg>
       </button>
     </div>
+    
+    <!-- Aquí es donde se pintan las notas -->
+    <div id="notes-list" class="notes-list"></div>
+    
+    <!-- Botón flotante para añadir -->
+    <button id="notes-fab" class="notes-fab" onclick="onNotesFabClick()" title="Nueva nota" aria-label="Nueva nota">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </div>
 
   <!-- VISTA EDITOR -->
   <div id="notes-editor-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
-
-<div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
+    <div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
       <button class="notes-back-btn" onclick="closeNotesEditorToList()" title="Volver a la lista">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
       </button>
@@ -1375,7 +1383,7 @@ body.focus-mode #focus-frame {
         <div id="notes-editor-title" class="notes-editor-title"></div>
         <div id="notes-editor-date" style="font-size:0.6rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.04em;"></div>
       </div>
-    </div>   
+    </div>
 
     <div id="notes-project-nav"></div>
 

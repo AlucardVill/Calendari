@@ -1933,8 +1933,13 @@ function getNotesDateLabel(dateKey) {
 function renderNotesList() {
     try {
         const listEl = document.getElementById('notes-list');
-        if (!listEl) return;
+        if (!listEl) { alert("Falta el contenedor #notes-list"); return; }
         const items = getFilteredNotes();
+        
+        // --- MENSAJE DE DIAGNÓSTICO ---
+        alert("Dibujando lista.\nNotas encontradas: " + items.length + "\nBuscador: '" + notesSearchQuery + "'");
+        // ------------------------------
+
         const dateFilter = document.getElementById('notes-date-picker').value || '';
 
     // Contador junto al buscador

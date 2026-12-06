@@ -1375,13 +1375,24 @@ body.focus-mode #focus-frame {
 
   <!-- VISTA EDITOR -->
   <div id="notes-editor-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
-    <div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
+     <div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
       <button class="notes-back-btn" onclick="closeNotesEditorToList()" title="Volver a la lista">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
       </button>
       <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:1px;">
         <div id="notes-editor-title" class="notes-editor-title"></div>
         <div id="notes-editor-date" style="font-size:0.6rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.04em;"></div>
+      </div>
+      <div style="position:relative;">
+        <button class="notes-back-btn" onclick="toggleNoteMenu(event)" title="Opciones">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+        </button>
+        <div id="notes-dropdown-menu" style="display:none; position:absolute; top:35px; right:0; background:var(--card-solid); border:1px solid var(--border-input); border-radius:10px; box-shadow:var(--card-shadow); z-index:100; padding:6px; min-width:140px;">
+          <button onclick="deleteCurrentNote()" style="background:transparent; border:none; color:var(--sunday); padding:8px 12px; text-align:left; width:100%; font-size:0.8rem; font-weight:600; border-radius:6px; cursor:pointer; display:flex; align-items:center; gap:8px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="width:14px;height:14px;"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+            Eliminar nota
+          </button>
+        </div>
       </div>
     </div>
 
@@ -1900,23 +1911,58 @@ function clearNotesSearch() {
 function getFilteredNotes() {
     const dateFilter = document.getElementById('notes-date-picker').value || '';
     const q = notesSearchQuery.toLowerCase();
-    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
     const results = [];
+    let _migratedNow = false;
+
+    // 1. Notas por Fecha
     Object.keys(notesData).forEach(k => {
-        if (!dateRe.test(k) || !Array.isArray(notesData[k])) return;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(k)) return;
+        if (typeof notesData[k] === 'string') {
+            const html = notesData[k];
+            notesData[k] = html.trim() ? [{ id: 'n_legacy_' + k, title: extractTitleFromHtml(html) || 'Nota del ' + k, html, date: k, createdAt: Date.now(), updatedAt: Date.now() }] : [];
+            _migratedNow = true;
+        }
+        if (!Array.isArray(notesData[k])) return;
         if (dateFilter && k !== dateFilter) return;
+        
         notesData[k].forEach(n => {
             const title = (n.title || '').toLowerCase();
-            const content = (() => {
-                const tmp = document.createElement('div');
-                tmp.innerHTML = n.html || '';
-                return (tmp.textContent || '').toLowerCase();
-            })();
+            const content = (() => { const tmp = document.createElement('div'); tmp.innerHTML = n.html || ''; return (tmp.textContent || '').toLowerCase(); })();
             if (q && !title.includes(q) && !content.includes(q)) return;
-            results.push({ note: n, dateKey: k });
+            results.push({ note: n, dateKey: k, type: 'date' });
         });
     });
-    results.sort((a, b) => (b.note.updatedAt || 0) - (a.note.updatedAt || 0));
+
+    // 2. Proyectos (solo si no hay filtro de fecha)
+    if (!dateFilter && notesData.projects) {
+        Object.keys(notesData.projects).forEach(k => {
+            if (k === 'proj_root') return;
+            const p = notesData.projects[k];
+            const title = (p.name || '').toLowerCase();
+            const content = (() => { const tmp = document.createElement('div'); tmp.innerHTML = p.html || ''; return (tmp.textContent || '').toLowerCase(); })();
+            if (q && !title.includes(q) && !content.includes(q)) return;
+
+            // Usamos la fecha de creación como fecha del grupo
+            const d = new Date(p.createdAt || Date.now());
+            const pad = num => String(num).padStart(2, '0');
+            const dk = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+
+            results.push({
+                note: { ...p, id: k, title: p.name, html: p.html, updatedAt: p.updatedAt || Date.now() },
+                dateKey: dk,
+                type: 'project'
+            });
+        });
+    }
+
+    if (_migratedNow) safeSetItem('wkNotes', JSON.stringify(notesData));
+
+    // 3. ORDEN: Primero día más reciente, luego modificado más recientemente
+    results.sort((a, b) => {
+        if (a.dateKey !== b.dateKey) return b.dateKey.localeCompare(a.dateKey);
+        return (b.note.updatedAt || 0) - (a.note.updatedAt || 0);
+    });
+
     return results;
 }
 
@@ -1994,9 +2040,11 @@ function renderNotesList() {
         items.forEach(({ note, dateKey }) => {
             let preview = extractPreviewText(note.html, 120);
             if (!preview) preview = '(sin contenido)';
-            const dateLabel = getNotesDateLabel(dateKey);
-            h += `<div class="notes-list-item" onclick="openNoteEditor('${escapeHtml(note.id)}')">
-                <div class="notes-item-title">${escapeHtml(note.title || 'Sin título')}</div>
+                 const dateLabel = getNotesDateLabel(dateKey);
+        const tagHTML = type === 'project' ? `<span style="font-size:0.55rem; background:color-mix(in srgb, var(--accent) 15%, transparent); color:var(--accent); padding:1px 5px; border-radius:4px; font-weight:700; margin-left:6px; vertical-align:middle;">PROYECTO</span>` : '';
+        
+        h += `<div class="notes-list-item" onclick="openNoteEditor('${escapeHtml(note.id)}')">
+            <div class="notes-item-title">${escapeHtml(note.title || 'Sin título')} ${tagHTML}</div>
                 <div class="notes-item-preview">${escapeHtml(preview)}</div>
                 <div class="notes-item-footer">
                     <span class="notes-item-date">${escapeHtml(dateLabel)}</span>
@@ -2015,34 +2063,42 @@ function renderNotesList() {
 
 function openNoteEditor(noteId) {
     try {
+        // ¿Es un proyecto?
+        if (notesData.projects && notesData.projects[noteId]) {
+            const p = notesData.projects[noteId];
+            document.getElementById('notes-mode').value = 'projects';
+            activeProjectId = noteId;
+            projectPath = ['proj_root', noteId];
+            
+            document.getElementById('notes-list-view').style.display = 'none';
+            document.getElementById('notes-editor-view').style.display = 'flex';
+            document.getElementById('notes-editor-header').style.display = 'flex';
+            document.getElementById('notes-project-nav').style.display = 'flex';
+            document.querySelector('.notes-format-toolbar').style.display = 'flex';
+            document.querySelector('.notes-time-btn').style.display = 'flex';
+            
+            loadProjectContext();
+            setTimeout(() => { try { document.getElementById('notes-main-textarea').focus(); } catch(_) {} }, 80);
+            return;
+        }
+
+        // Si es de fecha normal
         const found = findNoteById(noteId);
         if (!found) { alert("No se encontró la nota."); return; }
         currentDateNoteId = found.note.id;
 
         const ta = document.getElementById('notes-main-textarea');
-        const editorView = document.getElementById('notes-editor-view');
-        const listView = document.getElementById('notes-list-view');
-        const header = document.getElementById('notes-editor-header');
-        const titleEl = document.getElementById('notes-editor-title');
-        const dateEl = document.getElementById('notes-editor-date');
-        const toolbar = document.querySelector('.notes-format-toolbar');
-        const timeBtn = document.querySelector('.notes-time-btn');
-
-        if (!editorView || !ta) {
-            alert("⚠️ Falta el HTML del editor. Revisa el Paso 2.");
-            return;
-        }
-
-        if (listView) listView.style.display = 'none';
-        editorView.style.display = 'flex';
-        if (header) header.style.display = 'flex';
-        if (toolbar) toolbar.style.display = 'flex';
-        if (timeBtn) timeBtn.style.display = 'flex';
+        document.getElementById('notes-list-view').style.display = 'none';
+        document.getElementById('notes-editor-view').style.display = 'flex';
+        document.getElementById('notes-editor-header').style.display = 'flex';
+        document.querySelector('.notes-format-toolbar').style.display = 'flex';
+        document.querySelector('.notes-time-btn').style.display = 'flex';
+        document.getElementById('notes-project-nav').style.display = 'none'; // Ocultar navegación de proyectos
 
         ta.innerHTML = found.note.html || '';
         ta.style.display = 'block';
-        if (titleEl) titleEl.textContent = found.note.title || 'Sin título';
-        if (dateEl) dateEl.textContent = getNotesDateLabel(found.dateKey);
+        document.getElementById('notes-editor-title').textContent = found.note.title || 'Sin título';
+        document.getElementById('notes-editor-date').textContent = getNotesDateLabel(found.dateKey);
 
         undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML;
         setTimeout(() => { try { ta.focus(); } catch(_) {} }, 80);
@@ -2053,7 +2109,14 @@ function openNoteEditor(noteId) {
 function closeNotesEditorToList() {
     saveMainNote();
 
-    // Eliminar nota vacía recién creada (FAB sin escribir nada)
+    // Si estamos en modo proyectos, forzamos la vuelta a la lista principal
+    if (document.getElementById('notes-mode').value === 'projects') {
+        document.getElementById('notes-mode').value = 'date';
+        toggleNotesMode();
+        return;
+    }
+
+    // Si es de fecha, borrar si quedó vacía
     if (currentDateNoteId) {
         const found = findNoteById(currentDateNoteId);
         if (found) {
@@ -2065,12 +2128,9 @@ function closeNotesEditorToList() {
         }
     }
 
-    const editorView = document.getElementById('notes-editor-view');
-    const listView = document.getElementById('notes-list-view');
-    const header = document.getElementById('notes-editor-header');
-    editorView.style.display = 'none';
-    header.style.display = 'none';
-    listView.style.display = 'flex';
+    document.getElementById('notes-editor-view').style.display = 'none';
+    document.getElementById('notes-editor-header').style.display = 'none';
+    document.getElementById('notes-list-view').style.display = 'flex';
     currentDateNoteId = null;
     renderNotesList();
 }
@@ -2109,6 +2169,43 @@ document.addEventListener('keydown', function(e) {
     e.preventDefault();
     closeNotesEditorToList();
 });
+    function toggleNoteMenu(e) {
+    if (e) e.stopPropagation();
+    const m = document.getElementById('notes-dropdown-menu');
+    if (m) m.style.display = m.style.display === 'none' ? 'block' : 'none';
+}
+
+document.addEventListener('click', function(e) {
+    const m = document.getElementById('notes-dropdown-menu');
+    if (m && !e.target.closest('#notes-dropdown-menu') && !e.target.closest('button[onclick*="toggleNoteMenu"]')) {
+        m.style.display = 'none';
+    }
+});
+
+function deleteCurrentNote() {
+    if (!confirm('¿Eliminar esta nota de forma permanente?')) return;
+    const mode = document.getElementById('notes-mode').value;
+    
+    if (mode === 'date' && currentDateNoteId) {
+        deleteNoteById(currentDateNoteId);
+        scheduleNotesSave();
+        closeNotesEditorToList();
+    } else if (mode === 'projects') {
+        if (activeProjectId === 'proj_root') { alert('No puedes eliminar el directorio principal.'); return; }
+        delete notesData.projects[activeProjectId];
+        scheduleNotesSave();
+        activeProjectId = 'proj_root';
+        projectPath = ['proj_root'];
+        loadProjectContext();
+        closeNotesEditorToList();
+    } else if (mode === 'general') {
+        notesData.general = '';
+        scheduleNotesSave();
+        document.getElementById('notes-main-textarea').innerHTML = '';
+        document.getElementById('notes-editor-title').textContent = 'Notas Generales';
+    }
+    toggleNoteMenu();
+}
 function loadProjectContext() {
     const ta = document.getElementById('notes-main-textarea');
     const proj = notesData.projects[activeProjectId];
@@ -2159,44 +2256,25 @@ function navigateToBreadcrumb(targetId) {
 function insertWikiLink() {
     if (document.getElementById('notes-mode').value !== 'projects') return;
     
-    let targetName = '';
-    const sel = window.getSelection();
-    
-    // Si hay texto seleccionado, lo usamos como nombre
-    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
-        targetName = sel.toString().trim();
-    }
-    
-    // Si no hay texto seleccionado, preguntamos
-    if (!targetName) {
-        targetName = prompt("Nombre del nuevo hipervínculo:");
-    }
-    if (!targetName) return;
-    
-    // Buscar si la nota ya existe para no duplicarla
-    let targetId = null;
-    for (let key in notesData.projects) {
-        if (notesData.projects[key].name.toLowerCase() === targetName.toLowerCase()) {
-            targetId = key; break;
-        }
-    }
-    
-    // Si no existe, la creamos en la base de datos
-    if (!targetId) {
-        targetId = 'note_' + Date.now();
-        notesData.projects[targetId] = { name: targetName, html: '' };
-        scheduleNotesSave();
-    }
+    // 1. Crear la nueva nota hija
+    const newId = 'note_' + Date.now();
+    notesData.projects[newId] = { name: 'Nueva nota', html: '', createdAt: Date.now(), updatedAt: Date.now() };
+    scheduleNotesSave();
 
+    // 2. Insertar el enlace en la nota actual
     const ta = document.getElementById('notes-main-textarea');
     ta.focus();
     restoreSelection();
-    
-    const linkHTML = `<span class="wiki-link" contenteditable="false" data-target="${targetId}">${escapeHtml(targetName)}</span>&nbsp;`;
+    const linkHTML = `<span class="wiki-link" contenteditable="false" data-target="${newId}">Nueva nota</span>&nbsp;`;
     document.execCommand('insertHTML', false, linkHTML);
     saveMainNote();
+    
+    // 3. Navegar a la nueva nota
+    activeProjectId = newId;
+    projectPath.push(newId);
+    loadProjectContext();
+    setTimeout(() => { try { ta.focus(); } catch(_) {} }, 80);
 }
-
 function openLinkEditModal(link) {
     const targetId = link.dataset.target;
     const currentName = link.innerText;
@@ -2549,7 +2627,29 @@ function saveMainNote() {
         }
     } else if (m === 'projects') {
         if (notesData.projects[activeProjectId]) {
+            // Limpiar enlaces vacíos (si borraste todo el texto del enlace)
+            ta.querySelectorAll('.wiki-link').forEach(link => {
+                if (link.innerText.trim() === '') link.remove();
+            });
+
             notesData.projects[activeProjectId].html = ta.innerHTML;
+            notesData.projects[activeProjectId].updatedAt = Date.now();
+            
+            const newTitle = extractTitleFromHtml(ta.innerHTML) || 'Sin título';
+            notesData.projects[activeProjectId].name = newTitle;
+            
+            const _tEl = document.getElementById('notes-editor-title');
+            if (_tEl) _tEl.textContent = newTitle;
+
+            // Sincronizar el nuevo título en todos los enlaces de otras notas
+            const regex = new RegExp(`(<span class="wiki-link"[^>]*data-target="${activeProjectId}"[^>]*>)[^<]*(</span>)`, 'g');
+            Object.keys(notesData.projects).forEach(pid => {
+                if (pid === activeProjectId) return;
+                const p = notesData.projects[pid];
+                if (p.html && p.html.includes(activeProjectId)) {
+                    p.html = p.html.replace(regex, `$1${escapeHtml(newTitle)}$2`);
+                }
+            });
         }
     }
     
@@ -3753,31 +3853,8 @@ if (document.getElementById('hidden-bar-pills')) renderHiddenBarColumns();
     }
 
     function shouldBlock(direction) {
-        const notesEl = document.getElementById(NOTES_ID);
-        if (!notesEl) return false;
-
-        const sel = window.getSelection();
-        if (!sel || sel.rangeCount === 0) return false;
-        const range = sel.getRangeAt(0);
-
-        if (!notesEl.contains(range.commonAncestorContainer) &&
-            range.commonAncestorContainer !== notesEl) return false;
-
-        // Selección múltiple que incluye un enlace
-        if (!range.collapsed) {
-            return rangeIntersectsWikiLink(range, notesEl);
-        }
-
-        return direction === 'backward'
-            ? backspaceWouldDeleteLink(range, notesEl)
-            : deleteWouldDeleteLink(range, notesEl);
-    }
-
-    function kill(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
-    }
+     return false; // Desactivado: ahora puedes borrar los hipervínculos con el teclado
+    }   
 
     // Captura en fase de captura: se ejecuta antes que el contenteditable
     document.addEventListener('keydown', function(e) {

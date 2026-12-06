@@ -1347,33 +1347,35 @@ body.focus-mode #focus-frame {
       <option value="general">Generales</option>
       <option value="projects">Proyectos</option>
     </select>
-    <input type="date" id="notes-date-picker" style="display:none; flex:0 0 auto; background:var(--input-bg); color:var(--text); border:1px solid var(--border-input); padding:6px 10px; border-radius:8px; outline:none; font-family:inherit; font-size:0.78rem;" onchange="onNotesDatePickerChange()">
+<input type="date" id="notes-date-picker" style="display:none; flex:0 0 auto; background:var(--input-bg); color:var(--text); border:1px solid var(--border-input); padding:6px 10px; border-radius:8px; outline:none; font-family:inherit; font-size:0.78rem;" onchange="onNotesDatePickerChange()">
+<button id="notes-date-clear" onclick="clearNotesDate()" title="Ver todas las notas" style="display:none; background:var(--item-bg); border:1px solid var(--border-input); color:var(--muted); width:30px; height:30px; border-radius:8px; cursor:pointer; align-items:center; justify-content:center; flex-shrink:0; padding:0;">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" style="width:10px; height:10px; display:block;"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+</button>      
   </div>
 
   <!-- VISTA LISTA (modo Por Fecha) -->
   <div id="notes-list-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
-    <div class="notes-search-wrap">
+<div class="notes-search-wrap">
       <svg class="notes-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
       <input id="notes-search-input" type="text" class="notes-search-input" placeholder="Buscar notas..." autocomplete="off" oninput="onNotesSearchInput()" onkeydown="if(event.key==='Escape'){clearNotesSearch();}">
+      <span id="notes-count-badge" style="display:none; font-size:0.62rem; font-weight:600; color:var(--muted); white-space:nowrap; padding:0 4px; flex-shrink:0;"></span>
       <button id="notes-search-clear" class="notes-search-clear" onclick="clearNotesSearch()" style="display:none;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M6 6l12 12M18 6l-12 12"/></svg>
       </button>
     </div>
-    <div id="notes-list" class="notes-list"></div>
-    <button id="notes-fab" class="notes-fab" onclick="onNotesFabClick()" title="Nueva nota" aria-label="Nueva nota">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>
-    </button>
-  </div>
 
   <!-- VISTA EDITOR -->
   <div id="notes-editor-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
 
-    <div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
+<div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
       <button class="notes-back-btn" onclick="closeNotesEditorToList()" title="Volver a la lista">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
       </button>
-      <div id="notes-editor-title" class="notes-editor-title"></div>
-    </div>
+      <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:1px;">
+        <div id="notes-editor-title" class="notes-editor-title"></div>
+        <div id="notes-editor-date" style="font-size:0.6rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.04em;"></div>
+      </div>
+    </div>   
 
     <div id="notes-project-nav"></div>
 
@@ -1771,8 +1773,9 @@ function openNotesModal() {
     const sM = localStorage.getItem('wkNotesLastMode') || 'date';
     const sD = localStorage.getItem('wkNotesLastDate') || '';
     document.getElementById('notes-mode').value = sM;
-    if (sD) document.getElementById('notes-date-picker').value = sD;
+    document.getElementById('notes-date-picker').value = sD || '';
     toggleNotesMode();
+    _updateNotesDateClearBtn();
     document.getElementById('main-modal-card').classList.add('wide');
     openModal();
 }
@@ -1803,10 +1806,10 @@ function toggleNotesMode() {
         listView.style.display = 'flex';
         editorView.style.display = 'none';
         editorHeader.style.display = 'none';
+        _updateNotesDateClearBtn();
         renderNotesList();
         return;
     }
-    
     // MODO GENERALES o PROYECTOS → editor directo
     listView.style.display = 'none';
     editorView.style.display = 'flex';
@@ -1838,9 +1841,28 @@ function toggleNotesMode() {
 // =========================================
 let notesSearchQuery = '';
 
+function _updateNotesDateClearBtn() {
+    const btn = document.getElementById('notes-date-clear');
+    const picker = document.getElementById('notes-date-picker');
+    if (!btn || !picker) return;
+    const hasDate = !!picker.value;
+    btn.style.display = hasDate ? 'flex' : 'none';
+}
+
 function onNotesDatePickerChange() {
     const d = document.getElementById('notes-date-picker').value;
     if (d) localStorage.setItem('wkNotesLastDate', d);
+    else localStorage.removeItem('wkNotesLastDate');
+    _updateNotesDateClearBtn();
+    renderNotesList();
+}
+
+function clearNotesDate() {
+    const picker = document.getElementById('notes-date-picker');
+    if (!picker) return;
+    picker.value = '';
+    localStorage.removeItem('wkNotesLastDate');
+    _updateNotesDateClearBtn();
     renderNotesList();
 }
 
@@ -1883,11 +1905,47 @@ function getFilteredNotes() {
     return results;
 }
 
+function extractPreviewText(html, maxLen) {
+    if (!html) return '';
+    const pre = String(html).replace(/<br\s*\/?>/gi, ' ').replace(/<\/(p|div|li|h[1-6])>/gi, ' ');
+    const tmp = document.createElement('div');
+    tmp.innerHTML = pre;
+    let text = (tmp.textContent || '').replace(/\s+/g, ' ').trim();
+    if (text.length > maxLen) text = text.slice(0, maxLen) + '…';
+    return text;
+}
+
+function getNotesDateLabel(dateKey) {
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const todayISO = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
+    const yD = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yesterdayISO = `${yD.getFullYear()}-${pad(yD.getMonth()+1)}-${pad(yD.getDate())}`;
+    const tD = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const tomorrowISO = `${tD.getFullYear()}-${pad(tD.getMonth()+1)}-${pad(tD.getDate())}`;
+    if (dateKey === todayISO) return 'Hoy';
+    if (dateKey === yesterdayISO) return 'Ayer';
+    if (dateKey === tomorrowISO) return 'Mañana';
+    const dObj = new Date(dateKey + 'T00:00:00');
+    return `${dObj.getDate()} ${meses[dObj.getMonth()].slice(0,3)} ${dObj.getFullYear()}`;
+}
+
 function renderNotesList() {
     const listEl = document.getElementById('notes-list');
     if (!listEl) return;
     const items = getFilteredNotes();
     const dateFilter = document.getElementById('notes-date-picker').value || '';
+
+    // Contador junto al buscador
+    const badge = document.getElementById('notes-count-badge');
+    if (badge) {
+        if (items.length > 0) {
+            badge.textContent = items.length + (items.length === 1 ? ' nota' : ' notas');
+            badge.style.display = 'inline';
+        } else {
+            badge.style.display = 'none';
+        }
+    }
 
     if (items.length === 0) {
         if (notesSearchQuery) {
@@ -1902,13 +1960,9 @@ function renderNotesList() {
 
     let h = '';
     items.forEach(({ note, dateKey }) => {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = note.html || '';
-        let preview = (tmp.textContent || '').replace(/\s+/g, ' ').trim();
-        if (preview.length > 120) preview = preview.slice(0, 120) + '…';
+        let preview = extractPreviewText(note.html, 120);
         if (!preview) preview = '(sin contenido)';
-        const dObj = new Date(dateKey + 'T00:00:00');
-        const dateLabel = `${dObj.getDate()} ${meses[dObj.getMonth()].slice(0,3)} ${dObj.getFullYear()}`;
+        const dateLabel = getNotesDateLabel(dateKey);
         h += `<div class="notes-list-item" onclick="openNoteEditor('${escapeHtml(note.id)}')">
             <div class="notes-item-title">${escapeHtml(note.title || 'Sin título')}</div>
             <div class="notes-item-preview">${escapeHtml(preview)}</div>
@@ -1933,6 +1987,7 @@ function openNoteEditor(noteId) {
     const listView = document.getElementById('notes-list-view');
     const header = document.getElementById('notes-editor-header');
     const titleEl = document.getElementById('notes-editor-title');
+    const dateEl = document.getElementById('notes-editor-date');
     const toolbar = document.querySelector('.notes-format-toolbar');
     const timeBtn = document.querySelector('.notes-time-btn');
 
@@ -1945,11 +2000,11 @@ function openNoteEditor(noteId) {
     ta.innerHTML = found.note.html || '';
     ta.style.display = 'block';
     if (titleEl) titleEl.textContent = found.note.title || 'Sin título';
+    if (dateEl) dateEl.textContent = getNotesDateLabel(found.dateKey);
 
     undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML;
     setTimeout(() => { try { ta.focus(); } catch(_) {} }, 80);
 }
-
 function closeNotesEditorToList() {
     saveMainNote();
 
@@ -1998,6 +2053,17 @@ function confirmDeleteNote(noteId) {
         renderNotesList();
     }
 }
+    // Escape en el editor → volver a la lista
+document.addEventListener('keydown', function(e) {
+    if (e.key !== 'Escape') return;
+    const editorView = document.getElementById('notes-editor-view');
+    const listView = document.getElementById('notes-list-view');
+    if (!editorView || !listView) return;
+    if (editorView.style.display === 'none' || listView.style.display !== 'none') return;
+    if (document.getElementById('modal-overlay').classList.contains('active') === false) return;
+    e.preventDefault();
+    closeNotesEditorToList();
+});
 function loadProjectContext() {
     const ta = document.getElementById('notes-main-textarea');
     const proj = notesData.projects[activeProjectId];

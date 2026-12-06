@@ -2621,6 +2621,117 @@ setTimeout(() => {
     }
     window.openAiModal = openAiModal;
     window.runLocalAiCommand = runLocalAiCommand;
+/* ================================================
+   COMPAT PATCH — pegar al final del <script>
+   ================================================ */
+
+// 1. Restaurar notesData como objeto compat
+if (typeof notesData === 'undefined') {
+  window.notesData = { general: '', projects: { proj_root: { name: 'Directorio', html: '' } } };
+}
+if (!notesData.projects) notesData.projects = { proj_root: { name: 'Directorio', html: '' } };
+
+// 2. Sync notesStore → notesData (para que código legacy no rompa)
+function _syncNotesDataFromStore() {
+  notesData.general = '';
+  notesData.projects = { proj_root: { name: 'Directorio', html: '' } };
+  for (const k in notesData) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k)) delete notesData[k];
+  }
+  for (const n of notesStore.notes) {
+    if (n.type === 'general') {
+      notesData.general = (notesData.general ? notesData.general + '<br><br>' : '') + (n.content || '');
+    } else if (n.type === 'project') {
+      notesData.projects[n.id] = { name: n.title || 'Sin título', html: n.content || '' };
+    } else if (n.type === 'date' && n.date) {
+      notesData[n.date] = (notesData[n.date] ? notesData[n.date] + '<br><br>' : '') + (n.content || '');
+    }
+  }
+}
+
+// 3. Stubs + saveDualNotes adaptado al nuevo store
+window.populateNotesIndex = window.populateNotesIndex || function(){};
+window.onNotesIndexChange = window.onNotesIndexChange || function(){};
+window.loadNoteForPicker   = window.loadNoteForPicker   || function(){};
+window.toggleNotesMode     = window.toggleNotesMode     || function(){};
+
+window.saveDualNotes = function() {
+  const ta = document.getElementById('dual-notes-text');
+  if (!ta || !ta.dataset.date) return;
+  const d = ta.dataset.date;
+  const existing = notesStore.notes.find(n => n.type === 'date' && n.date === d);
+  if (existing) {
+    existing.content = ta.value;
+    existing.updatedAt = Date.now();
+  } else if (ta.value.trim()) {
+    createNote({ title: 'Nota del ' + d, content: ta.value, type: 'date', date: d });
+  }
+  saveNotesStore();
+  if (typeof renderActiveWindow === 'function') renderActiveWindow();
+};
+
+// 4. Override saveMainNote (asignación = gana sobre el hoisted)
+saveMainNote = function() {
+  if (typeof _currentNoteId !== 'undefined' && _currentNoteId && typeof saveEditorContent === 'function') {
+    saveEditorContent();
+  }
+};
+
+// 5. Hook saveNotesStore para que sincronice notesData
+if (typeof saveNotesStore === 'function' && !saveNotesStore._wrapped) {
+  const _orig = saveNotesStore;
+  saveNotesStore = function() {
+    _orig();
+    try { _syncNotesDataFromStore(); } catch(e) {}
+  };
+  saveNotesStore._wrapped = true;
+}
+
+// 6. Reemplazar el textarea para eliminar listeners viejos, luego re-enganchar
+setTimeout(() => {
+  const oldTa = document.getElementById('notes-main-textarea');
+  if (!oldTa) return;
+  const newTa = oldTa.cloneNode(true);
+  oldTa.parentNode.replaceChild(newTa, oldTa);
+
+  newTa.addEventListener('input', function() { onEditorContentInput(); });
+
+  // Wiki-link tap / long-press
+  let tapTimer = null, tapPos = null, tapLink = null;
+  newTa.addEventListener('pointerdown', (e) => {
+    const link = e.target.closest('.wiki-link');
+    if (!link) return;
+    if (e.button !== undefined && e.button !== 0) return;
+    if (tapTimer) clearTimeout(tapTimer);
+    tapLink = link;
+    tapPos = { x: e.clientX, y: e.clientY };
+    tapTimer = setTimeout(() => {
+      tapTimer = null;
+      const l = tapLink; tapLink = null;
+      if (l) showWikiContextMenu(l);
+    }, 600);
+  });
+  newTa.addEventListener('pointermove', (e) => {
+    if (tapTimer && tapPos) {
+      if (Math.hypot(e.clientX - tapPos.x, e.clientY - tapPos.y) > 5) {
+        clearTimeout(tapTimer); tapTimer = null; tapLink = null;
+      }
+    }
+  });
+  newTa.addEventListener('pointerup', (e) => {
+    if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; }
+    if (tapLink) {
+      const dist = tapPos ? Math.hypot(e.clientX - tapPos.x, e.clientY - tapPos.y) : 99;
+      if (dist < 5) { e.preventDefault(); navigateToWikiLink(tapLink); }
+      tapLink = null;
+    }
+  });
+}, 300);
+
+// 7. Sincronizar al arrancar
+try { _syncNotesDataFromStore(); } catch(e) {}
+
+console.log('%c✅ Notes compat patch aplicado', 'color:#2c8a75;font-weight:bold;');    
 })();
 </script>
 </body>

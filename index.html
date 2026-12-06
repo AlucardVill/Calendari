@@ -1267,6 +1267,68 @@ let activeTimerForGoal = null, goalOverlayInterval = null, goalCompletedAt = 0, 
 let notesData = safeJSONParse(localStorage.getItem('wkNotes'), { general: '' });
 if (!notesData.projects) notesData.projects = {};
 if (typeof notesData !== 'object' || notesData === null) notesData = { general: '' };
+let currentDateNoteId = null; // ID de la nota de fecha en edición
+
+// ---- Helpers de notas (modelo v2: array por fecha) ----
+function extractTitleFromHtml(html) {
+  if (!html) return '';
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  const line = (tmp.textContent || '').split('\n').map(s => s.trim()).find(s => s.length > 0) || '';
+  return line.slice(0, 80);
+}
+function genNoteId() {
+  return 'n_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+}
+function getNotesForDate(dateStr) {
+  return (dateStr && Array.isArray(notesData[dateStr])) ? notesData[dateStr] : [];
+}
+function createNoteForDate(dateStr, title, html) {
+  const note = {
+    id: genNoteId(),
+    title: title || 'Sin título',
+    html: html || '',
+    date: dateStr,
+    createdAt: Date.now(),
+    updatedAt: Date.now()
+  };
+  if (!Array.isArray(notesData[dateStr])) notesData[dateStr] = [];
+  notesData[dateStr].push(note);
+  return note;
+}
+function findNoteById(noteId) {
+  if (!noteId) return null;
+  for (const k of Object.keys(notesData)) {
+    if (!Array.isArray(notesData[k])) continue;
+    const n = notesData[k].find(x => x.id === noteId);
+    if (n) return { note: n, dateKey: k };
+  }
+  return null;
+}
+function deleteNoteById(noteId) {
+  for (const k of Object.keys(notesData)) {
+    if (!Array.isArray(notesData[k])) continue;
+    const idx = notesData[k].findIndex(x => x.id === noteId);
+    if (idx !== -1) { notesData[k].splice(idx, 1); return true; }
+  }
+  return false;
+}
+
+// ---- Migración v1 → v2 (una sola vez) ----
+(function migrateNotesToV2() {
+  let changed = false;
+  const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+  Object.keys(notesData).forEach(k => {
+    if (dateRe.test(k) && typeof notesData[k] === 'string') {
+      const html = notesData[k];
+      notesData[k] = html.trim()
+        ? [{ id: 'n_legacy_' + k, title: extractTitleFromHtml(html) || 'Nota del ' + k, html, date: k, createdAt: Date.now(), updatedAt: Date.now() }]
+        : [];
+      changed = true;
+    }
+  });
+  if (changed) safeSetItem('wkNotes', JSON.stringify(notesData));
+})();
 let audioCtx = null, alarmInterval = null;
 function startAlarmSound() { if (alarmInterval) return; try { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{}); const beep = () => { if (!audioCtx) return; let o = audioCtx.createOscillator(); let g = audioCtx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(880, audioCtx.currentTime); g.gain.setValueAtTime(0.3, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.4); o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.4); }; beep(); alarmInterval = setInterval(beep, 800); } catch(e) {} }
 function stopAlarmSound() { if (alarmInterval) { clearInterval(alarmInterval); alarmInterval = null; } }
@@ -1457,7 +1519,40 @@ function getWeeksForMonth(year, mI) { const fD = new Date(year, mI, 1).getDay();
 function getWeekForDay(year, mI, dayNum) { const w = getWeeksForMonth(year, mI); for (let i = 0; i < w.length; i++) { const dI = w[i].dws.indexOf(dayNum); if (dI !== -1) return { localW: w[i].localW, weekIdx: i, dayIdx: dI, isMain: w[i].isMain }; } return null; }
 function toggleTheme() { const c = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light'; document.documentElement.setAttribute('data-theme', c); localStorage.setItem('wkTheme', c); document.getElementById('theme-color-meta').setAttribute('content', c === 'light' ? '#eef0f6' : '#0d1017'); update(); }
 function openGeneralModal() { document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none'); document.getElementById('modal-content-general').style.display = 'block'; switchPanelState('modal-content-general'); document.getElementById('theme-week-color').value = localStorage.getItem('wkWeekColor') || 'blue'; document.getElementById('theme-border-color').value = localStorage.getItem('wkBorderColor') || 'default'; syncModalSliders(); applyBatterySaver(); openModal(); }
-function populateNotesIndex(currentDate) { const sel = document.getElementById('notes-index-select'); if (!sel) return; const dates = Object.keys(notesData).filter(k => k !== 'general' && typeof notesData[k] === 'string' && notesData[k].trim()); dates.sort((a, b) => b.localeCompare(a)); if (dates.length === 0) { sel.innerHTML = '<option value="">Sin notas</option>'; sel.disabled = true; return; } sel.disabled = false; const g = {}; dates.forEach(d => { const k = d.slice(0, 7); if (!g[k]) g[k] = []; g[k].push(d); }); let h = '<option value="">Ir a nota…</option>'; Object.keys(g).sort((a, b) => b.localeCompare(a)).forEach(k => { const [y, m] = k.split('-').map(Number); h += `<optgroup label="${escapeHtml(meses[m-1] + ' ' + y)}">`; g[k].forEach(d => { const day = parseInt(d.split('-')[2], 10); const raw = notesData[d]; const t = document.createElement('div'); t.innerHTML = raw; const p = (t.textContent || t.innerText || "").replace(/\s+/g, ' ').trim(); const pre = p.length > 28 ? p.slice(0, 28) + '…' : p; const s = d === currentDate ? ' selected' : ''; h += `<option value="${escapeHtml(d)}"${s}>${day} ${escapeHtml(meses[m-1].slice(0,3))} · ${escapeHtml(pre)}</option>`; }); h += `</optgroup>`; }); sel.innerHTML = h; }
+function populateNotesIndex(currentDate) {
+    const sel = document.getElementById('notes-index-select');
+    if (!sel) return;
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    const dates = Object.keys(notesData).filter(k => dateRe.test(k) && Array.isArray(notesData[k]) && notesData[k].length > 0);
+    dates.sort((a, b) => b.localeCompare(a));
+    if (dates.length === 0) {
+        sel.innerHTML = '<option value="">Sin notas</option>';
+        sel.disabled = true;
+        return;
+    }
+    sel.disabled = false;
+    const g = {};
+    dates.forEach(d => { const k = d.slice(0, 7); if (!g[k]) g[k] = []; g[k].push(d); });
+    let h = '<option value="">Ir a nota…</option>';
+    Object.keys(g).sort((a, b) => b.localeCompare(a)).forEach(k => {
+        const [y, m] = k.split('-').map(Number);
+        h += `<optgroup label="${escapeHtml(meses[m-1] + ' ' + y)}">`;
+        g[k].forEach(d => {
+            const day = parseInt(d.split('-')[2], 10);
+            const arr = notesData[d];
+            const first = arr[0];
+            const t = document.createElement('div');
+            t.innerHTML = first.html || '';
+            const p = (t.textContent || t.innerText || "").replace(/\s+/g, ' ').trim();
+            const pre = p.length > 28 ? p.slice(0, 28) + '…' : p;
+            const countTag = arr.length > 1 ? ` (${arr.length})` : '';
+            const s = d === currentDate ? ' selected' : '';
+            h += `<option value="${escapeHtml(d)}"${s}>${day} ${escapeHtml(meses[m-1].slice(0,3))}${countTag} · ${escapeHtml(pre)}</option>`;
+        });
+        h += `</optgroup>`;
+    });
+    sel.innerHTML = h;
+}
 function onNotesIndexChange(date) { if (!date) return; document.getElementById('notes-mode').value = 'date'; document.getElementById('notes-date-picker').value = date; toggleNotesMode(); }
 let notesIndexRefreshTimer = null;
 function openNotesModal() { document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none'); const c = document.getElementById('modal-content-notes'); c.style.display = 'flex'; switchPanelState('modal-content-notes'); const sM = localStorage.getItem('wkNotesLastMode') || 'general'; const sD = localStorage.getItem('wkNotesLastDate') || ''; document.getElementById('notes-mode').value = sM; if (sM === 'date' && sD) document.getElementById('notes-date-picker').value = sD; toggleNotesMode(); populateNotesIndex(sM === 'date' ? sD : ''); document.getElementById('main-modal-card').classList.add('wide'); openModal(); }
@@ -1827,7 +1922,25 @@ document.getElementById('notes-main-textarea').addEventListener('beforeinput', f
         }
     }
 });
-function loadNoteForPicker() { const d = document.getElementById('notes-date-picker').value; const ta = document.getElementById('notes-main-textarea'); ta.innerHTML = notesData[d] || ''; if (d) localStorage.setItem('wkNotesLastDate', d); const s = document.getElementById('notes-index-select'); if (s && !s.disabled) s.value = d; undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML; }
+function loadNoteForPicker() {
+    const d = document.getElementById('notes-date-picker').value;
+    const ta = document.getElementById('notes-main-textarea');
+    const arr = getNotesForDate(d);
+    let target = null;
+    if (currentDateNoteId) target = arr.find(n => n.id === currentDateNoteId) || null;
+    if (!target && arr.length > 0) target = arr[0];
+    if (target) {
+        currentDateNoteId = target.id;
+        ta.innerHTML = target.html || '';
+    } else {
+        currentDateNoteId = null;
+        ta.innerHTML = '';
+    }
+    if (d) localStorage.setItem('wkNotesLastDate', d);
+    const s = document.getElementById('notes-index-select');
+    if (s && !s.disabled) s.value = d;
+    undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML;
+}
 let pendingTypingFont = null;
 
 function applyFontStyleToSpan(el, val) {
@@ -1906,11 +2019,25 @@ function saveMainNote() {
         }
     }
     
-    if (m === 'general') {
+        if (m === 'general') {
         notesData.general = ta.innerHTML; 
     } else if (m === 'date') { 
         const d = document.getElementById('notes-date-picker').value; 
-        if (d) notesData[d] = ta.innerHTML; 
+        if (d) {
+            const html = ta.innerHTML;
+            const isEmpty = !html || html.trim() === '' || html === '<br>' || html === '<div><br></div>';
+            const found = currentDateNoteId ? findNoteById(currentDateNoteId) : null;
+            if (found) {
+                found.note.html = html;
+                found.note.updatedAt = Date.now();
+                if (!found.note.title || found.note.title === 'Sin título') {
+                    found.note.title = extractTitleFromHtml(html) || 'Sin título';
+                }
+            } else if (!isEmpty) {
+                const n = createNoteForDate(d, extractTitleFromHtml(html) || 'Sin título', html);
+                currentDateNoteId = n.id;
+            }
+        }
     } else if (m === 'projects') {
         if (notesData.projects[activeProjectId]) {
             notesData.projects[activeProjectId].html = ta.innerHTML;
@@ -2218,13 +2345,27 @@ function updateFormatBtns() {
 }
 function insertDivider() { const ta = document.getElementById('notes-main-textarea'); if (!ta) return; ta.focus(); restoreSelection(); document.execCommand('insertHTML', false, '<hr><p><br></p>'); saveMainNote(); saveSelection(); }
 function insertCurrentTimeInNotes() { const ta = document.getElementById('notes-main-textarea'); if (!ta) return; const n = new Date(); const hh = String(n.getHours()).padStart(2, '0'); const mm = String(n.getMinutes()).padStart(2, '0'); const ts = `[${hh}:${mm}] `; ta.focus(); restoreSelection(); if (window.getSelection) { const s = window.getSelection(); if (s.getRangeAt && s.rangeCount) { const r = s.getRangeAt(0); r.deleteContents(); const tn = document.createTextNode(ts); r.insertNode(tn); r.setStartAfter(tn); r.setEndAfter(tn); s.removeAllRanges(); s.addRange(r); } } else if (document.selection && document.selection.createRange) document.selection.createRange().text = ts; saveMainNote(); }
-function saveDualNotes() { const ta = document.getElementById('dual-notes-text'); const d = ta.dataset.date; if (d) { notesData[d] = ta.value; scheduleNotesSave(); renderActiveWindow(); } }
+function saveDualNotes() {
+    const ta = document.getElementById('dual-notes-text');
+    const d = ta.dataset.date;
+    if (!d) return;
+    const arr = getNotesForDate(d);
+    const html = String(ta.value || '').replace(/\n/g, '<br>');
+    if (arr.length > 0) {
+        arr[0].html = html;
+        arr[0].updatedAt = Date.now();
+    } else if (ta.value.trim()) {
+        createNoteForDate(d, ta.value.split('\n')[0].slice(0, 80).trim() || 'Nota', html);
+    }
+    scheduleNotesSave();
+    renderActiveWindow();
+}
 let pressTimer = null, isPressing = false, pressStartPos = { x: 0, y: 0 };
 function handleDayPointerDown(e, year, mI, localW, dI, dtStr) { if (e.button !== 0 && e.pointerType === 'mouse') return; isPressing = true; pressStartPos = { x: e.clientX, y: e.clientY }; pressTimer = setTimeout(() => { if (isPressing) { isPressing = false; handleLongPress(year, mI, localW, dI, dtStr); } }, 500); }
 function handleDayPointerUp(e, year, mI, localW, dI, dtStr) { if (isPressing) { clearTimeout(pressTimer); isPressing = false; if (Math.hypot(e.clientX - pressStartPos.x, e.clientY - pressStartPos.y) < 15) handleShortPress(year, mI, localW, dI, dtStr); } }
 function handleDayPointerCancel(e) { isPressing = false; clearTimeout(pressTimer); }
 function handleShortPress(year, mI, localW, dI, dtStr) { setActiveTabM(mI % 3); setActiveTabW(localW); }
-function handleLongPress(year, mI, localW, dI, dtStr) { document.getElementById('modal-overlay').classList.add('dual-mode-active'); document.getElementById('dual-notes-card').style.display = 'flex'; document.getElementById('dual-notes-title').innerText = `Notas del ${dtStr}`; document.getElementById('dual-notes-text').value = notesData[dtStr] || ''; document.getElementById('dual-notes-text').dataset.date = dtStr; openTaskCreateModal(mI, localW, dI); }
+function handleLongPress(year, mI, localW, dI, dtStr) { document.getElementById('modal-overlay').classList.add('dual-mode-active'); document.getElementById('dual-notes-card').style.display = 'flex'; document.getElementById('dual-notes-title').innerText = `Notas del ${dtStr}`; const _arrLP = getNotesForDate(dtStr); document.getElementById('dual-notes-text').value = _arrLP.length > 0 ? (_arrLP[0].html || '') : ''; document.getElementById('dual-notes-text').dataset.date = dtStr; openTaskCreateModal(mI, localW, dI); }
 function toggleBar(id) { const p = document.getElementById('panel-' + id); const b = document.getElementById('btn-' + id); p.classList.toggle('active'); b.classList.toggle('active'); safeSetItem('wkBarOpen-' + id, p.classList.contains('active')); }
 function restoreBars() { ['block', 'year', 'week', 'work', 'day'].forEach(id => { if (localStorage.getItem('wkBarOpen-' + id) === 'true') { document.getElementById('panel-' + id).classList.add('active'); document.getElementById('btn-' + id).classList.add('active'); } }); }
 function renderQuarterBarWidgetHTML(win) { const m = ['q', 'y', 'b']; const l = { q: 'Trimestre', y: 'Año', b: 'Bloque' }; const md = m[win.quarterBarMode] || 'q'; return `<div class="qbar-widget" data-mode="${md}" onclick="cycleQuarterBar()" title="Toca para cambiar"><span class="qbar-badge" data-qbar-label>${l[md]}</span><div class="qbar-track"><div class="qbar-fill" data-qbar-fill style="width:0%"></div></div><span class="qbar-pct" data-qbar-pct>0%</span></div>`; }
@@ -2265,7 +2406,7 @@ function openQuarterDetail(q) { if (typeof q !== 'number') q = selectedQuarter; 
 function focusQuarterWindow(key) { const w = quarterWindows.get(key); if (!w) return; let rFM = false; if (w.overlay.style.display === 'none') { w.overlay.style.display = 'flex'; rFM = true; } if (minimizedWindows.has(`cal-${key}`)) { minimizedWindows.delete(`cal-${key}`); renderMinimizedBar(); rFM = true; } if (rFM) persistMinimized(); activeQuarterKey = key; selectedYear = w.year; selectedQuarter = w.q; if (winZCounter >= 8900) { winZCounter = 2000; quarterWindows.forEach((x, k) => { x.overlay.style.zIndex = ++winZCounter; }); w.overlay.style.zIndex = 8999; } else w.overlay.style.zIndex = ++winZCounter; updateBodyOverflow(); }
 function closeQuarterWindow(key) { const w = quarterWindows.get(key); if (!w) return; try { saveModalState(w.card, `wkModalState-cal-${key}`); } catch(_) {} w.overlay.remove(); quarterWindows.delete(key); if (minimizedWindows.has(`cal-${key}`)) { minimizedWindows.delete(`cal-${key}`); renderMinimizedBar(); persistMinimized(); } if (activeQuarterKey === key) { const rV = Array.from(quarterWindows.keys()).filter(k => { const x = quarterWindows.get(k); return x && x.overlay.style.display !== 'none'; }); if (rV.length > 0) { activeQuarterKey = rV[rV.length - 1]; focusQuarterWindow(activeQuarterKey); } else activeQuarterKey = null; } updateBodyOverflow(); updateTimersDisplayValues(); }
 function navigateQuarterWindow(key, delta) { const w = quarterWindows.get(key); if (!w) return; let nQ = w.q + delta, nY = w.year; if (nQ < 0) { nQ = 3; nY--; } if (nQ > 3) { nQ = 0; nY++; } if (nY < 2000 || nY > 2100) return; ensureYearTracked(nY); const nK = `${nY}-q${nQ}`; if (quarterWindows.has(nK)) { closeQuarterWindow(key); focusQuarterWindow(nK); return; } try { saveModalState(w.card, `wkModalState-cal-${key}`); } catch(_) {} selectedYear = nY; selectedQuarter = nQ; safeSetItem('wkSelYear', nY); safeSetItem('wkSelQtr', nQ); quarterWindows.delete(key); if (activeQuarterKey === key) activeQuarterKey = null; w.q = nQ; w.year = nY; const n = new Date(); if (nY === n.getFullYear() && Math.floor(n.getMonth() / 3) === nQ) { w.activeTabM = n.getMonth() % 3; const wI = getWeekForDay(nY, n.getMonth(), n.getDate()); w.activeTabW = wI ? wI.localW : 1; } else { w.activeTabM = 0; const wks = getWeeksForMonth(nY, nQ * 3); w.activeTabW = wks.find(x => x.localW === 1) ? 1 : wks[0].localW; } w.overlay.dataset.quarterKey = nK; quarterWindows.set(nK, w); const tE = w.overlay.querySelector('[data-title]'); if (tE) tE.textContent = `T${nQ+1} · ${nY}`; w.overlay.querySelector('[data-act="minimize"]').onclick = (e) => { e.stopPropagation(); minimizeQuarterWindow(nK); }; w.overlay.querySelector('[data-act="close"]').onclick = (e) => { e.stopPropagation(); closeQuarterWindow(nK); }; w._lastQbarCache = null; focusQuarterWindow(nK); renderQuarterDetailBodyInto(w.bodyEl, w); }
-function renderQuarterDetailBodyInto(bodyEl, win) { if (!bodyEl) return; const q = win.q, year = win.year; const n = new Date(); n.setHours(0, 0, 0, 0); let h = renderQuarterBarWidgetHTML(win) + '<div class="months-container">'; for (let m = 0; m < 3; m++) { const mI = q * 3 + m; const wks = getWeeksForMonth(year, mI); const yK = `${year}-${mI}`; const iC = collapsedMonths[yK]; h += `<div class="month${iC ? " collapsed" : ""}" data-month-wrap="${mI}"><div class="month-name" onclick="toggleMonth(${mI})">${escapeHtml(meses[mI])} <span data-month-toggle="${mI}" class="month-toggle">${iC ? '+' : '−'}</span></div><div class="days-grid">`; diasL.forEach(d => h += `<div class="week-day">${d}</div>`); wks.forEach((w, i) => { const lW = w.localW; const wN = mI * 10 + lW; let wC = "", fR = -1, lR = -1; for (let k = 0; k < 7; k++) if (w.dws[k] !== null) { if (fR === -1) fR = k; lR = k; } let sD = new Date(year, mI, w.dws[fR]); let eD = new Date(year, mI, w.dws[lR]); if (n >= sD && n <= eD) wC += " current-week-glow"; if (w.isMain) wC += (eD >= n) ? " highlight-week-active" : " highlight-week-concluded"; h += `<div class="week-wrapper ${wC}" style="display:contents;">`; const wTs = tasksData[`${year}-${wN}`] || []; w.dws.forEach((d, dI) => { if (d === null) h += `<div style="border:1px solid transparent;margin-top:2px;"></div>`; else { let dt = new Date(year, mI, d), cl = "day"; let dtS = `${year}-${String(mI + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`; if (dt < n) cl += " past"; else if (dt.getTime() === n.getTime()) cl += " today"; else cl += (dt.getDay() === 6) ? " sat-future" : (dt.getDay() === 0) ? " sun-future" : " future"; const hE = entornosData.some(e => e.year === year && e.q === Math.floor(mI/3) && e.months.includes(mI % 3) && e.weeks.includes(lW) && e.days.includes(dI)); const hT = wTs.some(t => getTaskDay(t) === dI); let hN = notesData[dtS] && notesData[dtS].trim().length > 0; const tD = (hT || hE) ? '<span class="task-dot"></span>' : ''; const nD = hN ? '<span class="note-dot"></span>' : ''; const pH = `onpointerdown="handleDayPointerDown(event,${year},${mI},${lW},${dI},'${dtS}')" onpointerup="handleDayPointerUp(event,${year},${mI},${lW},${dI},'${dtS}')" onpointercancel="handleDayPointerCancel(event)" onpointerleave="handleDayPointerCancel(event)" oncontextmenu="event.preventDefault();"`; if (w.isMain && dI === fR) h += `<div class="${cl} block-start" ${pH}><span class="block-label">W${lW}</span>${d}${tD}${nD}</div>`; else if (w.isMain && dI === lR) h += `<div class="${cl} block-end" ${pH}>${d}${tD}${nD}</div>`; else h += `<div class="${cl}" ${pH}>${d}${tD}${nD}</div>`; } }); h += `</div>`; }); h += `</div></div>`; } h += `<div class="quarter-tasks-wrapper"><div class="quarter-tasks-panel"><div data-tabs></div><div class="qt-list" data-list></div><div data-toggle></div></div></div></div>`; bodyEl.innerHTML = h; win._lastQbarCache = null; updateMasterTaskListInto(bodyEl, win); updateQuarterBarInto(bodyEl, win); }
+function renderQuarterDetailBodyInto(bodyEl, win) { if (!bodyEl) return; const q = win.q, year = win.year; const n = new Date(); n.setHours(0, 0, 0, 0); let h = renderQuarterBarWidgetHTML(win) + '<div class="months-container">'; for (let m = 0; m < 3; m++) { const mI = q * 3 + m; const wks = getWeeksForMonth(year, mI); const yK = `${year}-${mI}`; const iC = collapsedMonths[yK]; h += `<div class="month${iC ? " collapsed" : ""}" data-month-wrap="${mI}"><div class="month-name" onclick="toggleMonth(${mI})">${escapeHtml(meses[mI])} <span data-month-toggle="${mI}" class="month-toggle">${iC ? '+' : '−'}</span></div><div class="days-grid">`; diasL.forEach(d => h += `<div class="week-day">${d}</div>`); wks.forEach((w, i) => { const lW = w.localW; const wN = mI * 10 + lW; let wC = "", fR = -1, lR = -1; for (let k = 0; k < 7; k++) if (w.dws[k] !== null) { if (fR === -1) fR = k; lR = k; } let sD = new Date(year, mI, w.dws[fR]); let eD = new Date(year, mI, w.dws[lR]); if (n >= sD && n <= eD) wC += " current-week-glow"; if (w.isMain) wC += (eD >= n) ? " highlight-week-active" : " highlight-week-concluded"; h += `<div class="week-wrapper ${wC}" style="display:contents;">`; const wTs = tasksData[`${year}-${wN}`] || []; w.dws.forEach((d, dI) => { if (d === null) h += `<div style="border:1px solid transparent;margin-top:2px;"></div>`; else { let dt = new Date(year, mI, d), cl = "day"; let dtS = `${year}-${String(mI + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`; if (dt < n) cl += " past"; else if (dt.getTime() === n.getTime()) cl += " today"; else cl += (dt.getDay() === 6) ? " sat-future" : (dt.getDay() === 0) ? " sun-future" : " future"; const hE = entornosData.some(e => e.year === year && e.q === Math.floor(mI/3) && e.months.includes(mI % 3) && e.weeks.includes(lW) && e.days.includes(dI)); const hT = wTs.some(t => getTaskDay(t) === dI); let hN = Array.isArray(notesData[dtS]) && notesData[dtS].length > 0; const tD = (hT || hE) ? '<span class="task-dot"></span>' : ''; const nD = hN ? '<span class="note-dot"></span>' : ''; const pH = `onpointerdown="handleDayPointerDown(event,${year},${mI},${lW},${dI},'${dtS}')" onpointerup="handleDayPointerUp(event,${year},${mI},${lW},${dI},'${dtS}')" onpointercancel="handleDayPointerCancel(event)" onpointerleave="handleDayPointerCancel(event)" oncontextmenu="event.preventDefault();"`; if (w.isMain && dI === fR) h += `<div class="${cl} block-start" ${pH}><span class="block-label">W${lW}</span>${d}${tD}${nD}</div>`; else if (w.isMain && dI === lR) h += `<div class="${cl} block-end" ${pH}>${d}${tD}${nD}</div>`; else h += `<div class="${cl}" ${pH}>${d}${tD}${nD}</div>`; } }); h += `</div>`; }); h += `</div></div>`; } h += `<div class="quarter-tasks-wrapper"><div class="quarter-tasks-panel"><div data-tabs></div><div class="qt-list" data-list></div><div data-toggle></div></div></div></div>`; bodyEl.innerHTML = h; win._lastQbarCache = null; updateMasterTaskListInto(bodyEl, win); updateQuarterBarInto(bodyEl, win); }
 function openMetricsModal() { document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none'); document.getElementById('ms-title').innerText = `Cumplimiento T${selectedQuarter + 1} · ${selectedYear}`; renderMetricsModalBody(selectedQuarter); document.getElementById('modal-content-metrics').style.display = 'block'; switchPanelState('modal-content-metrics'); openModal(); }
 function renderMetricsModalBody(q) { let h = ''; let qT = 0, qD = 0; for (let m = 0; m < 3; m++) { const mI = q * 3 + m; let mT = 0, mD = 0; for (let w = 0; w <= 5; w++) { const ts = tasksData[`${selectedYear}-${mI * 10 + w}`] || []; mT += ts.length; mD += ts.filter(t => t.done).length; } const mP = mT === 0 ? 0 : (mD / mT) * 100; h += `<div class="m-bar-row"><div class="m-label">${escapeHtml(meses[mI])}</div><div class="m-progress"><div class="m-fill" style="width:${mP}%"></div></div><div class="m-pct">${Math.round(mP)}%</div></div>`; qT += mT; qD += mD; } const qP = qT === 0 ? 0 : (qD / qT) * 100; h += `<div class="m-bar-row" style="margin-top:18px;padding-top:18px;border-top:1px solid var(--border);"><div class="m-label" style="color:var(--text);font-weight:700;">T${q + 1}</div><div class="m-progress"><div class="m-fill" style="width:${qP}%;background:var(--year-bar);"></div></div><div class="m-pct">${Math.round(qP)}%</div></div>`; let tT = timerStats.length; let sT = timerStats.filter(t => t.success).length; let tP = tT === 0 ? 0 : (sT / tT) * 100; h += `<div class="m-bar-row" style="margin-top:18px;padding-top:18px;border-top:1px solid var(--border);"><div class="m-label" style="color:var(--text);font-weight:700;">Temporizador</div><div class="m-progress"><div class="m-fill" style="width:${tP}%;background:var(--accent);"></div></div><div class="m-pct">${Math.round(tP)}% (${sT}/${tT})</div></div>`; document.getElementById('ms-body').innerHTML = h; }
 function openModal() { if (activeMainPanelId) { const k = 'main-' + activeMainPanelId.replace('modal-content-',''); if (minimizedWindows.has(k)) { minimizedWindows.delete(k); renderMinimizedBar(); persistMinimized(); } } document.getElementById('modal-overlay').classList.add('active'); updateBodyOverflow(); updateTimersDisplayValues(); updateMinimizeBtnVisibility(); }
@@ -2309,7 +2450,18 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sto
 window.addEventListener('pagehide', flushNotesSave);
 window.addEventListener('beforeunload', flushNotesSave);
 async function syncExport() { flushNotesSave(); let b = { tasks: tasksData, entornos: entornosData, work: workConfig, block: blockConfig, day: dayConfig, markers: markersData, collapsed: collapsedMonths, trackedYears: trackedYears, timerStats: timerStats, timersList: timersList, notes: JSON.parse(JSON.stringify(notesData)), timerBoxes: timerBoxes, openedBoxes: Array.from(openedBoxIds), focusMode: focusMode }; const tN = Object.keys(b.notes).filter(k => { const v = b.notes[k]; return k !== 'general' && typeof v === 'string' && v.trim(); }).length; const jS = JSON.stringify(b, null, 2); if ('showSaveFilePicker' in window) { try { const fh = await window.showSaveFilePicker({ suggestedName: `Tiempo_Backup_${new Date().toISOString().slice(0,10)}.json`, types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }] }); const w = await fh.createWritable(); await w.write(jS); await w.close(); alert(`Guardado.\n\n${tN} notas exportadas.`); } catch (err) { if (err.name !== 'AbortError') { alert("Error."); } } } else { const bl = new Blob([jS], { type: "application/json" }); const u = URL.createObjectURL(bl); const a = document.createElement("a"); a.href = u; a.download = `Tiempo_Backup_${new Date().toISOString().slice(0,10)}.json`; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(u); alert(`Guardado.\n\n${tN} notas exportadas.`); } }
-function syncImport(event) { const file = event.target.files[0]; if (!file) return; const r = new FileReader(); r.onload = function(e) { try { const d = JSON.parse(e.target.result); if (!d.tasks || !d.timersList) { alert("Inválido."); return; } if (confirm("¿Reemplazar TODOS los datos?")) { const nPF = d.notes ? Object.keys(d.notes).filter(k => k !== 'general' && typeof d.notes[k] === 'string' && d.notes[k].trim()).length : 0; if (d.tasks) safeSetItem('wkTasks', JSON.stringify(d.tasks)); if (d.entornos) safeSetItem('wkEntornos', JSON.stringify(d.entornos)); if (d.work) safeSetItem('wkWorkCfg', JSON.stringify(d.work)); if (d.block) safeSetItem('wkBlockCfg', JSON.stringify(d.block)); if (d.day) safeSetItem('wkDayCfg', JSON.stringify(d.day)); if (d.markers) safeSetItem('wkMarkers', JSON.stringify(d.markers)); if (d.collapsed) safeSetItem('wkCollapsedMonths', JSON.stringify(d.collapsed)); if (d.trackedYears) safeSetItem('wkYears', JSON.stringify(d.trackedYears)); if (d.timerStats) safeSetItem('wkTimerStats', JSON.stringify(d.timerStats)); if (d.timersList) safeSetItem('wkTimersList', JSON.stringify(d.timersList)); let nOK = true; if (d.notes && typeof d.notes === 'object') { nOK = safeSetItem('wkNotes', JSON.stringify(d.notes)); if (nOK) { notesData = JSON.parse(JSON.stringify(d.notes)); if (notesSaveTimer) { clearTimeout(notesSaveTimer); notesSaveTimer = null; } } } if (d.timerBoxes) safeSetItem('wkTimerBoxes', JSON.stringify(d.timerBoxes)); if (d.openedBoxes) safeSetItem('wkOpenedBoxes', JSON.stringify(d.openedBoxes)); if (d.focusMode) safeSetItem('wkFocusMode', JSON.stringify(d.focusMode)); alert(nOK ? `Restaurado.\n\n${nPF} notas importadas.` : 'Error notas.'); try { window.location.reload(); } catch(e1) { try { window.location.replace(window.location.href); } catch(e2) {} } } } catch (err) { alert("Error al leer."); } event.target.value = ''; }; r.readAsText(file); }
+function syncImport(event) { const file = event.target.files[0]; if (!file) return; const r = new FileReader(); r.onload = function(e) { try { const d = JSON.parse(e.target.result); if (!d.tasks || !d.timersList) { alert("Inválido."); return; } if (confirm("¿Reemplazar TODOS los datos?")) { const nPF = d.notes ? Object.keys(d.notes).filter(k => k !== 'general' && typeof d.notes[k] === 'string' && d.notes[k].trim()).length : 0; if (d.tasks) safeSetItem('wkTasks', JSON.stringify(d.tasks)); if (d.entornos) safeSetItem('wkEntornos', JSON.stringify(d.entornos)); if (d.work) safeSetItem('wkWorkCfg', JSON.stringify(d.work)); if (d.block) safeSetItem('wkBlockCfg', JSON.stringify(d.block)); if (d.day) safeSetItem('wkDayCfg', JSON.stringify(d.day)); if (d.markers) safeSetItem('wkMarkers', JSON.stringify(d.markers)); if (d.collapsed) safeSetItem('wkCollapsedMonths', JSON.stringify(d.collapsed)); if (d.trackedYears) safeSetItem('wkYears', JSON.stringify(d.trackedYears)); if (d.timerStats) safeSetItem('wkTimerStats', JSON.stringify(d.timerStats)); if (d.timersList) safeSetItem('wkTimersList', JSON.stringify(d.timersList));         let nOK = true; if (d.notes && typeof d.notes === 'object') {
+            const importedNotes = JSON.parse(JSON.stringify(d.notes));
+            const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+            Object.keys(importedNotes).forEach(k => {
+                if (dateRe.test(k) && typeof importedNotes[k] === 'string') {
+                    const html = importedNotes[k];
+                    importedNotes[k] = html.trim() ? [{ id: 'n_legacy_' + k, title: extractTitleFromHtml(html) || 'Nota del ' + k, html, date: k, createdAt: Date.now(), updatedAt: Date.now() }] : [];
+                }
+            });
+            nOK = safeSetItem('wkNotes', JSON.stringify(importedNotes));
+            if (nOK) { notesData = importedNotes; if (notesSaveTimer) { clearTimeout(notesSaveTimer); notesSaveTimer = null; } }
+        } if (d.timerBoxes) safeSetItem('wkTimerBoxes', JSON.stringify(d.timerBoxes)); if (d.openedBoxes) safeSetItem('wkOpenedBoxes', JSON.stringify(d.openedBoxes)); if (d.focusMode) safeSetItem('wkFocusMode', JSON.stringify(d.focusMode)); alert(nOK ? `Restaurado.\n\n${nPF} notas importadas.` : 'Error notas.'); try { window.location.reload(); } catch(e1) { try { window.location.replace(window.location.href); } catch(e2) {} } } } catch (err) { alert("Error al leer."); } event.target.value = ''; }; r.readAsText(file); }
 function formatClock(ms) { if (!ms || ms < 0) return '00:00'; const ts = Math.floor(ms / 1000); const h = Math.floor(ts / 3600); const m = Math.floor((ts % 3600) / 60); const s = ts % 60; return h > 0 ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
 function openHistoryModal() { document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none'); document.getElementById('modal-content-history').style.display = 'flex'; switchPanelState('modal-content-history'); document.getElementById('main-modal-card').classList.add('wide'); renderHistoryModal(); openModal(); }
 function renderHistoryModal() { const c = document.getElementById('history-list'); if (!c) return; if (timerStats.length === 0) { c.innerHTML = '<div style="text-align:center;padding:44px 20px;color:var(--muted);font-size:0.88rem;">Sin historial.<br>Detén o completa un temporizador.</div>'; return; } const s = [...timerStats].sort((a, b) => new Date(b.date) - new Date(a.date)); const g = {}; s.forEach(x => { const d = new Date(x.date); const k = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; if (!g[k]) g[k] = []; g[k].push(x); }); const t = new Date(); const tK = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`; const y = new Date(t); y.setDate(t.getDate() - 1); const yK = `${y.getFullYear()}-${String(y.getMonth()+1).padStart(2,'0')}-${String(y.getDate()).padStart(2,'0')}`; const nD = ['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']; let h = ''; Object.keys(g).sort((a, b) => b.localeCompare(a)).forEach(k => { let l; if (k === tK) l = 'Hoy'; else if (k === yK) l = 'Ayer'; else { const [yy, mm, dd] = k.split('-').map(Number); const dt = new Date(yy, mm - 1, dd); l = `${nD[dt.getDay()]}, ${dd} de ${meses[mm - 1]}`; } const tH = g[k].length; const oH = g[k].filter(x => x.success).length; h += `<div class="history-date-group"><div class="history-date-label">${escapeHtml(l)} · ${oH}/${tH} cumplidos</div>`; g[k].forEach(item => { const d = new Date(item.date); const hh = String(d.getHours()).padStart(2, '0'); const mi = String(d.getMinutes()).padStart(2, '0'); const dur = formatClock(item.elapsedMs || item.durationMs || 0); const ex = item.extraMs ? ` · +${formatClock(item.extraMs)}` : ''; const ch = item.success ? `<span style="color:var(--accent);font-weight:800;">Sí</span>` : `<span style="color:var(--sunday);font-weight:800;">No</span>`; h += `<div class="history-item"><div class="history-info"><div class="history-name">${escapeHtml(item.timerName || 'Timer')}</div><div class="history-meta">${hh}:${mi} · ${escapeHtml(dur + ex)}</div></div><div class="history-check">${ch}</div><button class="history-del" onclick="deleteHistoryItem('${escapeHtml(String(item.id))}')">×</button></div>`; }); h += '</div>'; }); c.innerHTML = h; }
@@ -4024,11 +4176,9 @@ function handleAddNote(data, userText, now) {
 
     if (!content) return 'No entendí qué texto anotar. Prueba: "anota: comprar pan" o "añade nota para mañana: llamar al médico".';
 
-    const block = escapeHtml(content).replace(/\n/g, '<br>');
-    const existing = notesData[targetDateISO] || '';
-    notesData[targetDateISO] = existing.trim() !== ''
-        ? existing + '<br><br>' + block
-        : block;
+      const block = escapeHtml(content).replace(/\n/g, '<br>');
+    const noteTitle = content.split('\n')[0].slice(0, 80).trim() || 'Nota';
+    createNoteForDate(targetDateISO, noteTitle, block); 
 
     scheduleNotesSave();
     try {
@@ -4116,13 +4266,12 @@ function handleQuestion(data, userText, now) {
         e.days.includes(wInfo.dayIdx)
     );
 
-    const notes = notesData[targetISO] || '';
-    const notesText = (() => {
-        if (!notes.trim()) return '';
+      const notesArr = getNotesForDate(targetISO);
+    const notesText = notesArr.map(n => {
         const tmp = document.createElement('div');
-        tmp.innerHTML = notes;
+        tmp.innerHTML = n.html || '';
         return (tmp.textContent || '').trim();
-    })();
+    }).filter(s => s.length > 0).join('\n\n');  
 
     const hasAny = acts.length || ents.length || notesText.length;
     if (!hasAny) {

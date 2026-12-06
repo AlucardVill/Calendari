@@ -1096,7 +1096,192 @@ body.focus-mode #focus-frame {
 }
 .ai-bubble.user a {
     color: #fff;
-}    
+}
+
+/* ====== NOTAS V2: LISTA + BUSCADOR + FAB ====== */
+.notes-search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--input-bg);
+    border: 1px solid var(--border-input);
+    border-radius: 10px;
+    padding: 6px 10px;
+    margin-bottom: 8px;
+    flex-shrink: 0;
+}
+.notes-search-icon {
+    width: 14px;
+    height: 14px;
+    color: var(--muted);
+    flex-shrink: 0;
+}
+.notes-search-input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 0.82rem;
+}
+.notes-search-input::placeholder { color: var(--muted); }
+.notes-search-clear {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    flex-shrink: 0;
+}
+.notes-search-clear:hover { color: var(--sunday); }
+.notes-search-clear svg { width: 10px; height: 10px; display: block; }
+
+.notes-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 2px 2px 80px 2px;
+    scrollbar-width: thin;
+}
+.notes-list-item {
+    background: var(--item-bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: all 0.18s;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.notes-list-item:hover {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 6%, var(--item-bg));
+}
+.notes-item-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.notes-item-preview {
+    font-size: 0.72rem;
+    color: var(--subtext);
+    line-height: 1.35;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
+}
+.notes-item-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 2px;
+}
+.notes-item-date {
+    font-size: 0.62rem;
+    color: var(--muted);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+.notes-item-del {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.55;
+    transition: all 0.15s;
+}
+.notes-item-del:hover { opacity: 1; color: var(--sunday); background: var(--item-bg); }
+.notes-item-del svg { width: 12px; height: 12px; display: block; }
+
+.notes-empty {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.notes-empty-title { font-size: 0.9rem; font-weight: 700; color: var(--subtext); }
+.notes-empty-sub { font-size: 0.74rem; }
+
+.notes-fab {
+    position: absolute;
+    bottom: 14px;
+    right: 14px;
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--btn-text);
+    border: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 6px 20px color-mix(in srgb, var(--accent) 45%, transparent), 0 2px 6px rgba(0,0,0,0.3);
+    z-index: 30;
+    transition: transform 0.15s, box-shadow 0.15s;
+}
+.notes-fab:hover {
+    transform: scale(1.06);
+    box-shadow: 0 8px 26px color-mix(in srgb, var(--accent) 60%, transparent), 0 2px 8px rgba(0,0,0,0.35);
+}
+.notes-fab:active { transform: scale(0.97); }
+.notes-fab svg { width: 20px; height: 20px; display: block; }
+
+.notes-back-btn {
+    background: var(--item-bg);
+    border: 1px solid var(--border-input);
+    color: var(--text);
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    flex-shrink: 0;
+    transition: all 0.15s;
+}
+.notes-back-btn:hover { border-color: var(--accent); color: var(--accent); }
+.notes-back-btn svg { width: 12px; height: 12px; display: block; }
+
+.notes-editor-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding-right: 4px;
+}
 </style>
 </head>
 <body>
@@ -1153,38 +1338,61 @@ body.focus-mode #focus-frame {
 <div id="modal-content-work" style="display:none;"><h3>Jornada</h3><div class="input-group"><label>Inicio (0-23):</label><input type="number" id="inp-work-start" min="0" max="23"></div><div class="input-group"><label>Fin (0-23):</label><input type="number" id="inp-work-end" min="0" max="23"></div><div class="modal-actions"><button class="btn btn-cancel" onclick="closeModal()">Cancelar</button><button class="btn btn-save" onclick="saveWorkSettings()">Guardar</button></div></div>
 <div id="modal-content-day" style="display:none;"><h3>Formato del Día</h3><div class="input-group"><label>Formato:</label><select id="inp-day-format"><option value="24h">24 Horas</option><option value="12h">AM / PM</option></select></div><div class="modal-actions"><button class="btn btn-cancel" onclick="closeModal()">Cancelar</button><button class="btn btn-save" onclick="saveDaySettings()">Guardar</button></div></div>
 <div id="modal-content-marker" style="display:none;"><h3>Marcador</h3><div class="input-group"><label>Color:</label><input type="color" id="inp-marker-color"></div><div class="modal-actions" style="flex-wrap:wrap;"><button class="btn btn-delete" onclick="deleteActiveMarker()" style="flex-basis:100%;margin-bottom:6px;">Eliminar</button><button class="btn btn-cancel" onclick="closeModal()">Cancelar</button><button class="btn btn-save" onclick="saveMarkerSettings()">Guardar</button></div></div>
-<div id="modal-content-notes" style="display:none;flex-direction:column;">
-   <div style="display:flex; align-items:center; gap:6px; margin-bottom:8px; width:100%; flex-shrink:0;">
-    <select id="notes-index-select" onchange="onNotesIndexChange(this.value)" style="flex:1; min-width:0; background:var(--input-bg); color:var(--text); border:1px solid var(--border-input); border-radius:8px; padding:6px 10px; font-family:inherit; font-size:0.75rem; outline:none; cursor:pointer;"><option value="">Ir a nota…</option></select>
-    
-    <select id="notes-mode" onchange="toggleNotesMode()" style="flex:0 0 auto; background:var(--input-bg); color:var(--text); border:1px solid var(--border-input); border-radius:8px; padding:6px 10px; font-size:0.78rem; outline:none; cursor:pointer;">
-        <option value="general">Generales</option>
-        <option value="date">Por Fecha</option>
-        <option value="projects">Proyectos</option>
+<div id="modal-content-notes" style="display:none;flex-direction:column;position:relative;">
+
+  <!-- Barra superior: modos + fecha -->
+  <div id="notes-top-bar" style="display:flex; align-items:center; gap:6px; margin-bottom:8px; width:100%; flex-shrink:0;">
+    <select id="notes-mode" onchange="toggleNotesMode()" style="flex:1; min-width:0; background:var(--input-bg); color:var(--text); border:1px solid var(--border-input); border-radius:8px; padding:6px 10px; font-size:0.78rem; outline:none; cursor:pointer;">
+      <option value="date">Por Fecha</option>
+      <option value="general">Generales</option>
+      <option value="projects">Proyectos</option>
     </select>
-    
-    <input type="date" id="notes-date-picker" style="display:none; flex:0 0 auto; background:var(--input-bg); color:var(--text); border:1px solid var(--border-input); padding:6px 10px; border-radius:8px; outline:none; font-family:inherit; font-size:0.78rem;" onchange="loadNoteForPicker()">
-</div>
-    
-<!-- RUTA DE PROYECTOS -->
-<div id="notes-project-nav"></div>
+    <input type="date" id="notes-date-picker" style="display:none; flex:0 0 auto; background:var(--input-bg); color:var(--text); border:1px solid var(--border-input); padding:6px 10px; border-radius:8px; outline:none; font-family:inherit; font-size:0.78rem;" onchange="onNotesDatePickerChange()">
+  </div>
 
-         <div id="notes-main-textarea" contenteditable="true" spellcheck="false" style="flex:1 1 auto;height:0;min-height:100px;width:100%;box-sizing:border-box;resize:none;overflow-y:auto;border:1px solid var(--border-input);color:var(--text);border-radius:10px;padding:14px 14px 75px 14px;font-family:Georgia,'Times New Roman',serif;font-size:1rem;outline:none;white-space:pre-wrap;" oninput="saveMainNote()"></div>
+  <!-- VISTA LISTA (modo Por Fecha) -->
+  <div id="notes-list-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
+    <div class="notes-search-wrap">
+      <svg class="notes-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+      <input id="notes-search-input" type="text" class="notes-search-input" placeholder="Buscar notas..." autocomplete="off" oninput="onNotesSearchInput()" onkeydown="if(event.key==='Escape'){clearNotesSearch();}">
+      <button id="notes-search-clear" class="notes-search-clear" onclick="clearNotesSearch()" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M6 6l12 12M18 6l-12 12"/></svg>
+      </button>
+    </div>
+    <div id="notes-list" class="notes-list"></div>
+    <button id="notes-fab" class="notes-fab" onclick="onNotesFabClick()" title="Nueva nota" aria-label="Nueva nota">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+  </div>
 
+  <!-- VISTA EDITOR -->
+  <div id="notes-editor-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
+
+    <div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
+      <button class="notes-back-btn" onclick="closeNotesEditorToList()" title="Volver a la lista">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+      </button>
+      <div id="notes-editor-title" class="notes-editor-title"></div>
+    </div>
+
+    <div id="notes-project-nav"></div>
+
+    <div id="notes-main-textarea" contenteditable="true" spellcheck="false" style="flex:1 1 auto;height:0;min-height:100px;width:100%;box-sizing:border-box;resize:none;overflow-y:auto;border:1px solid var(--border-input);color:var(--text);border-radius:10px;padding:14px 14px 75px 14px;font-family:Georgia,'Times New Roman',serif;font-size:1rem;outline:none;white-space:pre-wrap;" oninput="saveMainNote()"></div>
 
     <div class="notes-format-toolbar" style="margin:0;">
-<button type="button" class="notes-format-btn" id="btn-font-cycle" onmousedown="event.preventDefault()" onclick="cycleFont()" style="font-family:Georgia, serif; font-weight:600; width:32px;">Aa</button>
-     <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="formatDoc('justifyFull')" title="Justificar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 6H3M21 12H3M21 18H3"/></svg></button>
-        <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="insertDivider()" title="Divisor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12h16"/></svg></button>
-        <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="formatDoc('undo')" title="Deshacer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg></button>
-        <button type="button" class="notes-format-btn" id="btn-text-color" onmousedown="handleTextColorDown(event)" onmouseup="handleTextColorUp(event)" ontouchstart="event.preventDefault(); handleTextColorDown(event)" ontouchend="event.preventDefault(); handleTextColorUp(event)"title="Color de texto" style="font-family: serif; font-weight: 900; position: relative;">A</button>
-        <button type="button" class="notes-format-btn" id="btn-highlighter" onmousedown="handleHighlighterDown(event)" onmouseup="handleHighlighterUp(event)"ontouchstart="event.preventDefault(); handleHighlighterDown(event)" ontouchend="event.preventDefault(); handleHighlighterUp(event)"  title="Resaltar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
-    <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="insertWikiLink()" title="Enlazar nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
-   <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="formatDoc('insertUnorderedList')" title="Lista con viñetas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="5" cy="12" r="1.5"/><circle cx="5" cy="6" r="1.5"/><circle cx="5" cy="18" r="1.5"/><line x1="10" y1="12" x2="20" y2="12"/><line x1="10" y1="6" x2="20" y2="6"/><line x1="10" y1="18" x2="20" y2="18"/></svg></button>
+      <button type="button" class="notes-format-btn" id="btn-font-cycle" onmousedown="event.preventDefault()" onclick="cycleFont()" style="font-family:Georgia, serif; font-weight:600; width:32px;">Aa</button>
+      <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="formatDoc('justifyFull')" title="Justificar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 6H3M21 12H3M21 18H3"/></svg></button>
+      <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="insertDivider()" title="Divisor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 12h16"/></svg></button>
+      <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="formatDoc('undo')" title="Deshacer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg></button>
+      <button type="button" class="notes-format-btn" id="btn-text-color" onmousedown="handleTextColorDown(event)" onmouseup="handleTextColorUp(event)" ontouchstart="event.preventDefault(); handleTextColorDown(event)" ontouchend="event.preventDefault(); handleTextColorUp(event)" title="Color de texto" style="font-family: serif; font-weight: 900; position: relative;">A</button>
+      <button type="button" class="notes-format-btn" id="btn-highlighter" onmousedown="handleHighlighterDown(event)" onmouseup="handleHighlighterUp(event)" ontouchstart="event.preventDefault(); handleHighlighterDown(event)" ontouchend="event.preventDefault(); handleHighlighterUp(event)" title="Resaltar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg></button>
+      <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="insertWikiLink()" title="Enlazar nota"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></button>
+      <button type="button" class="notes-format-btn" onmousedown="event.preventDefault()" onclick="formatDoc('insertUnorderedList')" title="Lista con viñetas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="5" cy="12" r="1.5"/><circle cx="5" cy="6" r="1.5"/><circle cx="5" cy="18" r="1.5"/><line x1="10" y1="12" x2="20" y2="12"/><line x1="10" y1="6" x2="20" y2="6"/><line x1="10" y1="18" x2="20" y2="18"/></svg></button>
     </div>
 
     <button type="button" class="notes-time-btn" onclick="insertCurrentTimeInNotes()" title="Hora actual"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
     <div id="notes-bottom-ornament" title="Mover notas"></div>
+  </div>
 </div>
 <div id="modal-content-timecalc" style="display:none;"><h3 style="color:var(--accent);margin-bottom:14px;">Calculadora</h3><div class="calc-mode-tabs"><button class="calc-mode-btn active" id="calc-mode-btn-interval" onclick="setCalcMode('interval')">Intervalo</button><button class="calc-mode-btn" id="calc-mode-btn-add" onclick="setCalcMode('add')">Sumar</button></div><div id="calc-interval-fields"><div class="tc-row" style="gap:12px;margin-bottom:10px;"><div class="tc-field"><label>Inicio</label><input type="time" id="inp-calc-start" oninput="calculateInterval()" onchange="calculateInterval()"></div><div class="tc-field"><label>Fin</label><input type="time" id="inp-calc-end" oninput="calculateInterval()" onchange="calculateInterval()"></div></div><div id="calc-result" style="margin:12px 0 0;padding:18px;background:var(--item-bg);border-radius:14px;text-align:center;min-height:80px;display:flex;flex-direction:column;align-items:center;justify-content:center;"><span style="color:var(--muted);font-size:0.82rem;">Ingresa ambas horas</span></div></div><div id="calc-add-fields" style="display:none;"><div class="tc-row" style="gap:12px;margin-bottom:10px;"><div class="tc-field"><label>Base</label><input type="time" id="inp-add-base" oninput="calculateAdd()" onchange="calculateAdd()"></div><div class="tc-field"><label>Horas</label><input type="number" id="inp-add-h" placeholder="0" min="0" max="999" oninput="calculateAdd()"></div></div><div class="tc-row" style="gap:12px;margin-bottom:10px;"><div class="tc-field" style="grid-column:span 2;"><label>Minutos</label><input type="number" id="inp-add-m" placeholder="0" min="0" max="999" oninput="calculateAdd()"></div></div><div id="calc-add-result" style="margin:12px 0 0;padding:18px;background:var(--item-bg);border-radius:14px;text-align:center;min-height:80px;display:flex;flex-direction:column;align-items:center;justify-content:center;"><span style="color:var(--muted);font-size:0.82rem;">Ingresa hora base</span></div></div><div class="modal-actions"><button class="btn btn-cancel" onclick="closeModal()">Cerrar</button></div></div>
 <div id="modal-content-history" style="display:none;flex-direction:column;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;"><h3 style="color:var(--accent);margin:0;">Historial</h3><button class="btn btn-save" onclick="exportHistoryExcel()" style="padding:9px 16px;font-size:0.78rem;width:auto;flex:0 0 auto;">Excel</button></div><div id="history-list"></div><div class="modal-actions" style="margin-top:18px;"><button class="btn btn-cancel" onclick="closeModal()">Cerrar</button></div></div>
@@ -1555,7 +1763,19 @@ function populateNotesIndex(currentDate) {
 }
 function onNotesIndexChange(date) { if (!date) return; document.getElementById('notes-mode').value = 'date'; document.getElementById('notes-date-picker').value = date; toggleNotesMode(); }
 let notesIndexRefreshTimer = null;
-function openNotesModal() { document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none'); const c = document.getElementById('modal-content-notes'); c.style.display = 'flex'; switchPanelState('modal-content-notes'); const sM = localStorage.getItem('wkNotesLastMode') || 'general'; const sD = localStorage.getItem('wkNotesLastDate') || ''; document.getElementById('notes-mode').value = sM; if (sM === 'date' && sD) document.getElementById('notes-date-picker').value = sD; toggleNotesMode(); populateNotesIndex(sM === 'date' ? sD : ''); document.getElementById('main-modal-card').classList.add('wide'); openModal(); }
+function openNotesModal() {
+    document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none');
+    const c = document.getElementById('modal-content-notes');
+    c.style.display = 'flex';
+    switchPanelState('modal-content-notes');
+    const sM = localStorage.getItem('wkNotesLastMode') || 'date';
+    const sD = localStorage.getItem('wkNotesLastDate') || '';
+    document.getElementById('notes-mode').value = sM;
+    if (sD) document.getElementById('notes-date-picker').value = sD;
+    toggleNotesMode();
+    document.getElementById('main-modal-card').classList.add('wide');
+    openModal();
+}
 let activeProjectId = 'proj_root';
 let projectPath = []; // Guarda la ruta de IDs por donde hemos pasado
 
@@ -1568,31 +1788,41 @@ function toggleNotesMode() {
     const nav = document.getElementById('notes-project-nav');
     const toolbar = document.querySelector('.notes-format-toolbar');
     const timeBtn = document.querySelector('.notes-time-btn');
+    const listView = document.getElementById('notes-list-view');
+    const editorView = document.getElementById('notes-editor-view');
+    const editorHeader = document.getElementById('notes-editor-header');
     
     p.style.display = 'none'; 
     nav.style.display = 'none';
     ta.dataset.currentNoteId = "";
+    currentDateNoteId = null;
+    
+    // MODO POR FECHA → vista lista
+    if (m === 'date') {
+        p.style.display = 'flex';
+        listView.style.display = 'flex';
+        editorView.style.display = 'none';
+        editorHeader.style.display = 'none';
+        renderNotesList();
+        return;
+    }
+    
+    // MODO GENERALES o PROYECTOS → editor directo
+    listView.style.display = 'none';
+    editorView.style.display = 'flex';
+    editorHeader.style.display = 'none';
     
     if (m === 'general') { 
         ta.style.display = 'block';
         if (toolbar) toolbar.style.display = 'flex';
         if (timeBtn) timeBtn.style.display = 'flex';
         ta.innerHTML = notesData.general || ''; 
-    } else if (m === 'date') {
-        ta.style.display = 'block';
-        if (toolbar) toolbar.style.display = 'flex';
-        if (timeBtn) timeBtn.style.display = 'flex';
-        p.style.display = 'flex'; 
-        if (!p.value) { const t = new Date(); p.value = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; } 
-        localStorage.setItem('wkNotesLastDate', p.value); 
-        loadNoteForPicker(); 
     } else if (m === 'projects') {
         ta.style.display = 'block';
         if (toolbar) toolbar.style.display = 'flex';
         if (timeBtn) timeBtn.style.display = 'flex';
         nav.style.display = 'flex';
         
-        // Iniciar en la raíz
         if (!notesData.projects['proj_root']) {
             notesData.projects['proj_root'] = { name: 'Directorio', html: '' };
         }
@@ -1603,7 +1833,171 @@ function toggleNotesMode() {
     }
     undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML; 
 }
+// =========================================
+// VISTA LISTA DE NOTAS (modo Por Fecha)
+// =========================================
+let notesSearchQuery = '';
 
+function onNotesDatePickerChange() {
+    const d = document.getElementById('notes-date-picker').value;
+    if (d) localStorage.setItem('wkNotesLastDate', d);
+    renderNotesList();
+}
+
+function onNotesSearchInput() {
+    const inp = document.getElementById('notes-search-input');
+    const clearBtn = document.getElementById('notes-search-clear');
+    notesSearchQuery = (inp.value || '').trim();
+    clearBtn.style.display = notesSearchQuery ? 'flex' : 'none';
+    renderNotesList();
+}
+
+function clearNotesSearch() {
+    const inp = document.getElementById('notes-search-input');
+    inp.value = '';
+    notesSearchQuery = '';
+    document.getElementById('notes-search-clear').style.display = 'none';
+    renderNotesList();
+}
+
+function getFilteredNotes() {
+    const dateFilter = document.getElementById('notes-date-picker').value || '';
+    const q = notesSearchQuery.toLowerCase();
+    const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+    const results = [];
+    Object.keys(notesData).forEach(k => {
+        if (!dateRe.test(k) || !Array.isArray(notesData[k])) return;
+        if (dateFilter && k !== dateFilter) return;
+        notesData[k].forEach(n => {
+            const title = (n.title || '').toLowerCase();
+            const content = (() => {
+                const tmp = document.createElement('div');
+                tmp.innerHTML = n.html || '';
+                return (tmp.textContent || '').toLowerCase();
+            })();
+            if (q && !title.includes(q) && !content.includes(q)) return;
+            results.push({ note: n, dateKey: k });
+        });
+    });
+    results.sort((a, b) => (b.note.updatedAt || 0) - (a.note.updatedAt || 0));
+    return results;
+}
+
+function renderNotesList() {
+    const listEl = document.getElementById('notes-list');
+    if (!listEl) return;
+    const items = getFilteredNotes();
+    const dateFilter = document.getElementById('notes-date-picker').value || '';
+
+    if (items.length === 0) {
+        if (notesSearchQuery) {
+            listEl.innerHTML = '<div class="notes-empty"><div class="notes-empty-title">Sin resultados</div><div class="notes-empty-sub">No hay notas que coincidan con "' + escapeHtml(notesSearchQuery) + '".</div></div>';
+        } else if (dateFilter) {
+            listEl.innerHTML = '<div class="notes-empty"><div class="notes-empty-title">Sin notas para este día</div><div class="notes-empty-sub">Pulsa el botón + para crear una.</div></div>';
+        } else {
+            listEl.innerHTML = '<div class="notes-empty"><div class="notes-empty-title">Aún no hay notas</div><div class="notes-empty-sub">Pulsa el botón + para crear la primera.</div></div>';
+        }
+        return;
+    }
+
+    let h = '';
+    items.forEach(({ note, dateKey }) => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = note.html || '';
+        let preview = (tmp.textContent || '').replace(/\s+/g, ' ').trim();
+        if (preview.length > 120) preview = preview.slice(0, 120) + '…';
+        if (!preview) preview = '(sin contenido)';
+        const dObj = new Date(dateKey + 'T00:00:00');
+        const dateLabel = `${dObj.getDate()} ${meses[dObj.getMonth()].slice(0,3)} ${dObj.getFullYear()}`;
+        h += `<div class="notes-list-item" onclick="openNoteEditor('${escapeHtml(note.id)}')">
+            <div class="notes-item-title">${escapeHtml(note.title || 'Sin título')}</div>
+            <div class="notes-item-preview">${escapeHtml(preview)}</div>
+            <div class="notes-item-footer">
+                <span class="notes-item-date">${escapeHtml(dateLabel)}</span>
+                <button class="notes-item-del" onclick="event.stopPropagation();confirmDeleteNote('${escapeHtml(note.id)}')" title="Eliminar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                </button>
+            </div>
+        </div>`;
+    });
+    listEl.innerHTML = h;
+}
+
+function openNoteEditor(noteId) {
+    const found = findNoteById(noteId);
+    if (!found) return;
+    currentDateNoteId = found.note.id;
+
+    const ta = document.getElementById('notes-main-textarea');
+    const editorView = document.getElementById('notes-editor-view');
+    const listView = document.getElementById('notes-list-view');
+    const header = document.getElementById('notes-editor-header');
+    const titleEl = document.getElementById('notes-editor-title');
+    const toolbar = document.querySelector('.notes-format-toolbar');
+    const timeBtn = document.querySelector('.notes-time-btn');
+
+    listView.style.display = 'none';
+    editorView.style.display = 'flex';
+    header.style.display = 'flex';
+    if (toolbar) toolbar.style.display = 'flex';
+    if (timeBtn) timeBtn.style.display = 'flex';
+
+    ta.innerHTML = found.note.html || '';
+    ta.style.display = 'block';
+    if (titleEl) titleEl.textContent = found.note.title || 'Sin título';
+
+    undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML;
+    setTimeout(() => { try { ta.focus(); } catch(_) {} }, 80);
+}
+
+function closeNotesEditorToList() {
+    saveMainNote();
+
+    // Eliminar nota vacía recién creada (FAB sin escribir nada)
+    if (currentDateNoteId) {
+        const found = findNoteById(currentDateNoteId);
+        if (found) {
+            const txt = (found.note.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+            if (!txt && (!found.note.title || found.note.title === 'Sin título')) {
+                deleteNoteById(currentDateNoteId);
+                scheduleNotesSave();
+            }
+        }
+    }
+
+    const editorView = document.getElementById('notes-editor-view');
+    const listView = document.getElementById('notes-list-view');
+    const header = document.getElementById('notes-editor-header');
+    editorView.style.display = 'none';
+    header.style.display = 'none';
+    listView.style.display = 'flex';
+    currentDateNoteId = null;
+    renderNotesList();
+}
+
+function onNotesFabClick() {
+    const datePicker = document.getElementById('notes-date-picker');
+    let targetDate = datePicker.value;
+    if (!targetDate) {
+        const t = new Date();
+        targetDate = `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+        datePicker.value = targetDate;
+    }
+    const note = createNoteForDate(targetDate, 'Sin título', '');
+    scheduleNotesSave();
+    openNoteEditor(note.id);
+}
+
+function confirmDeleteNote(noteId) {
+    if (!confirm('¿Eliminar esta nota?')) return;
+    deleteNoteById(noteId);
+    scheduleNotesSave();
+    if (currentDateNoteId === noteId) {
+        closeNotesEditorToList();
+    } else {
+        renderNotesList();
+    }
+}
 function loadProjectContext() {
     const ta = document.getElementById('notes-main-textarea');
     const proj = notesData.projects[activeProjectId];
@@ -2021,7 +2415,7 @@ function saveMainNote() {
     
         if (m === 'general') {
         notesData.general = ta.innerHTML; 
-    } else if (m === 'date') { 
+        } else if (m === 'date') { 
         const d = document.getElementById('notes-date-picker').value; 
         if (d) {
             const html = ta.innerHTML;
@@ -2033,9 +2427,13 @@ function saveMainNote() {
                 if (!found.note.title || found.note.title === 'Sin título') {
                     found.note.title = extractTitleFromHtml(html) || 'Sin título';
                 }
+                const _tEl = document.getElementById('notes-editor-title');
+                if (_tEl) _tEl.textContent = found.note.title || 'Sin título';
             } else if (!isEmpty) {
                 const n = createNoteForDate(d, extractTitleFromHtml(html) || 'Sin título', html);
                 currentDateNoteId = n.id;
+                const _tEl2 = document.getElementById('notes-editor-title');
+                if (_tEl2) _tEl2.textContent = n.title || 'Sin título';
             }
         }
     } else if (m === 'projects') {

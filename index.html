@@ -1932,54 +1932,65 @@ function getNotesDateLabel(dateKey) {
 
 function renderNotesList() {
     try {
-        const listEl = document.getElementById('notes-list');
-        if (!listEl) { alert("Falta el contenedor #notes-list"); return; }
-        const items = getFilteredNotes();
+        // 1. Si el contenedor de la lista no existe, lo creamos
+        let listEl = document.getElementById('notes-list');
+        if (!listEl) {
+            const listView = document.getElementById('notes-list-view');
+            if (listView) {
+                listEl = document.createElement('div');
+                listEl.id = 'notes-list';
+                listEl.className = 'notes-list';
+                // Lo insertamos antes del botón flotante
+                const fab = document.getElementById('notes-fab');
+                if (fab) listView.insertBefore(listEl, fab);
+                else listView.appendChild(listEl);
+            } else {
+                alert("⚠️ Falta toda la vista de lista (#notes-list-view). Revisa el HTML.");
+                return;
+            }
+        }
         
-        // --- MENSAJE DE DIAGNÓSTICO ---
-        alert("Dibujando lista.\nNotas encontradas: " + items.length + "\nBuscador: '" + notesSearchQuery + "'");
-        // ------------------------------
-
+        const items = getFilteredNotes();
         const dateFilter = document.getElementById('notes-date-picker').value || '';
 
-    // Contador junto al buscador
-    const badge = document.getElementById('notes-count-badge');
-    if (badge) {
-        if (items.length > 0) {
-            badge.textContent = items.length + (items.length === 1 ? ' nota' : ' notas');
-            badge.style.display = 'inline';
-        } else {
-            badge.style.display = 'none';
+        // Contador
+        const badge = document.getElementById('notes-count-badge');
+        if (badge) {
+            if (items.length > 0) {
+                badge.textContent = items.length + (items.length === 1 ? ' nota' : ' notas');
+                badge.style.display = 'inline';
+            } else {
+                badge.style.display = 'none';
+            }
         }
-    }
 
-    if (items.length === 0) {
-        if (notesSearchQuery) {
-            listEl.innerHTML = '<div class="notes-empty"><div class="notes-empty-title">Sin resultados</div><div class="notes-empty-sub">No hay notas que coincidan con "' + escapeHtml(notesSearchQuery) + '".</div></div>';
-        } else if (dateFilter) {
-            listEl.innerHTML = '<div class="notes-empty"><div class="notes-empty-title">Sin notas para este día</div><div class="notes-empty-sub">Pulsa el botón + para crear una.</div></div>';
-        } else {
-            listEl.innerHTML = '<div class="notes-empty"><div class="notes-empty-title">Aún no hay notas</div><div class="notes-empty-sub">Pulsa el botón + para crear la primera.</div></div>';
+        if (items.length === 0) {
+            if (notesSearchQuery) {
+                listEl.innerHTML = '<div class="notes-empty"><div class="notes-empty-title">Sin resultados</div><div class="notes-empty-sub">No hay notas que coincidan con "' + escapeHtml(notesSearchQuery) + '".</div></div>';
+            } else if (dateFilter) {
+                listEl.innerHTML = '<div class="notes-empty"><div class="notes-empty-title">Sin notas para este día</div><div class="notes-empty-sub">Pulsa el botón + para crear una.</div></div>';
+            } else {
+                listEl.innerHTML = '<div class="notes-empty"><div class="notes-empty-title">Aún no hay notas</div><div class="notes-empty-sub">Pulsa el botón + para crear la primera.</div></div>';
+            }
+            return;
         }
-        return;
-    }
 
-    let h = '';
-    items.forEach(({ note, dateKey }) => {
-        let preview = extractPreviewText(note.html, 120);
-        if (!preview) preview = '(sin contenido)';
-        const dateLabel = getNotesDateLabel(dateKey);
-        h += `<div class="notes-list-item" onclick="openNoteEditor('${escapeHtml(note.id)}')">
-            <div class="notes-item-title">${escapeHtml(note.title || 'Sin título')}</div>
-            <div class="notes-item-preview">${escapeHtml(preview)}</div>
-            <div class="notes-item-footer">
-                <span class="notes-item-date">${escapeHtml(dateLabel)}</span>
-                <button class="notes-item-del" onclick="event.stopPropagation();confirmDeleteNote('${escapeHtml(note.id)}')" title="Eliminar">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-                </button>
-            </div>
-        </div>`;
-    });
+        let h = '';
+        items.forEach(({ note, dateKey }) => {
+            let preview = extractPreviewText(note.html, 120);
+            if (!preview) preview = '(sin contenido)';
+            const dateLabel = getNotesDateLabel(dateKey);
+            h += `<div class="notes-list-item" onclick="openNoteEditor('${escapeHtml(note.id)}')">
+                <div class="notes-item-title">${escapeHtml(note.title || 'Sin título')}</div>
+                <div class="notes-item-preview">${escapeHtml(preview)}</div>
+                <div class="notes-item-footer">
+                    <span class="notes-item-date">${escapeHtml(dateLabel)}</span>
+                    <button class="notes-item-del" onclick="event.stopPropagation();confirmDeleteNote('${escapeHtml(note.id)}')" title="Eliminar">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+                    </button>
+                </div>
+            </div>`;
+        });
         listEl.innerHTML = h;
     } catch (err) {
         alert("⚠️ Error dibujando la lista de notas:\n" + err.message);

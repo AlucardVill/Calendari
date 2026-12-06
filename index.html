@@ -1720,7 +1720,14 @@ function reopenMainPanel(panelId) { const o = PANEL_OPENERS[panelId]; if (o) { t
 function autoMinimizeCurrentMain() { const a = getActiveMainPanel(); if (!a) return; const p = a.id; if (!MINIMIZABLE_PANELS.includes(p)) return; const k = 'main-' + p.replace('modal-content-',''); if (minimizedWindows.has(k)) return; saveModalState(document.getElementById('main-modal-card'), getMainPanelStateKey()); flushNotesSave(); minimizedWindows.set(k, { title: MAIN_PANEL_TITLES[p], restoreFn: () => reopenMainPanel(p), closeFn: () => { if (p === 'modal-content-notes') { notesPinned = false; updateLockButton(); } }, persistData: { type: 'main', panelId: p } }); renderMinimizedBar(); persistMinimized(); }
 let notesSaveTimer = null;
 function flushNotesSave() { if (notesSaveTimer) { clearTimeout(notesSaveTimer); notesSaveTimer = null; } safeSetItem('wkNotes', JSON.stringify(notesData)); }
-function scheduleNotesSave() { if (notesSaveTimer) clearTimeout(notesSaveTimer); notesSaveTimer = setTimeout(() => { notesSaveTimer = null; safeSetItem('wkNotes', JSON.stringify(notesData)); }, 400); }
+function scheduleNotesSave() {
+    if (notesSaveTimer) clearTimeout(notesSaveTimer);
+    notesSaveTimer = setTimeout(() => {
+        notesSaveTimer = null;
+        safeSetItem('wkNotes', JSON.stringify(notesData));
+        try { renderDayTaskMarks(); } catch(e) {} // <-- Añadido para actualizar el calendario
+    }, 400);
+}
 function hasVisibleQuarterWindow() { return Array.from(quarterWindows.values()).some(w => w.overlay.style.display !== 'none'); }
 function updateBodyOverflow() { const a = document.getElementById('modal-overlay').classList.contains('active'); const g = document.getElementById('goal-overlay').classList.contains('active'); if (a || hasVisibleQuarterWindow() || g) document.body.style.overflow = 'hidden'; else document.body.style.overflow = ''; }
 function persistMinimized() { const a = Array.from(minimizedWindows.values()).map(w => w.persistData).filter(Boolean); if (a.length === 0) localStorage.removeItem('wkMinimizedWindows'); else safeSetItem('wkMinimizedWindows', JSON.stringify(a)); }
@@ -2867,7 +2874,10 @@ function handleDayPointerDown(e, year, mI, localW, dI, dtStr) { if (e.button !==
 function handleDayPointerUp(e, year, mI, localW, dI, dtStr) { if (isPressing) { clearTimeout(pressTimer); isPressing = false; if (Math.hypot(e.clientX - pressStartPos.x, e.clientY - pressStartPos.y) < 15) handleShortPress(year, mI, localW, dI, dtStr); } }
 function handleDayPointerCancel(e) { isPressing = false; clearTimeout(pressTimer); }
 function handleShortPress(year, mI, localW, dI, dtStr) { setActiveTabM(mI % 3); setActiveTabW(localW); }
-function handleLongPress(year, mI, localW, dI, dtStr) { document.getElementById('modal-overlay').classList.add('dual-mode-active'); document.getElementById('dual-notes-card').style.display = 'flex'; document.getElementById('dual-notes-title').innerText = `Notas del ${dtStr}`; const _arrLP = getNotesForDate(dtStr); document.getElementById('dual-notes-text').value = _arrLP.length > 0 ? (_arrLP[0].html || '') : ''; document.getElementById('dual-notes-text').dataset.date = dtStr; openTaskCreateModal(mI, localW, dI); }
+function handleLongPress(year, mI, localW, dI, dtStr) { 
+    // Abrimos la nueva vista de notas filtrada por la fecha
+    window.openNotesForDate(dtStr);
+}
 function toggleBar(id) { const p = document.getElementById('panel-' + id); const b = document.getElementById('btn-' + id); p.classList.toggle('active'); b.classList.toggle('active'); safeSetItem('wkBarOpen-' + id, p.classList.contains('active')); }
 function restoreBars() { ['block', 'year', 'week', 'work', 'day'].forEach(id => { if (localStorage.getItem('wkBarOpen-' + id) === 'true') { document.getElementById('panel-' + id).classList.add('active'); document.getElementById('btn-' + id).classList.add('active'); } }); }
 function renderQuarterBarWidgetHTML(win) { const m = ['q', 'y', 'b']; const l = { q: 'Trimestre', y: 'Año', b: 'Bloque' }; const md = m[win.quarterBarMode] || 'q'; return `<div class="qbar-widget" data-mode="${md}" onclick="cycleQuarterBar()" title="Toca para cambiar"><span class="qbar-badge" data-qbar-label>${l[md]}</span><div class="qbar-track"><div class="qbar-fill" data-qbar-fill style="width:0%"></div></div><span class="qbar-pct" data-qbar-pct>0%</span></div>`; }
@@ -2951,7 +2961,42 @@ function stopUpdateLoop() { if (updateIntervalId) { clearInterval(updateInterval
 document.addEventListener('visibilitychange', () => { if (document.hidden) { stopUpdateLoop(); if (goalOverlayInterval) { clearInterval(goalOverlayInterval); goalOverlayInterval = null; } flushNotesSave(); } else { startUpdateLoop(); if (activeTimerForGoal && !goalOverlayInterval) { renderGoalOverlayStats(); goalOverlayInterval = setInterval(renderGoalOverlayStats, 500); } } });
 window.addEventListener('pagehide', flushNotesSave);
 window.addEventListener('beforeunload', flushNotesSave);
-async function syncExport() { flushNotesSave(); let b = { tasks: tasksData, entornos: entornosData, work: workConfig, block: blockConfig, day: dayConfig, markers: markersData, collapsed: collapsedMonths, trackedYears: trackedYears, timerStats: timerStats, timersList: timersList, notes: JSON.parse(JSON.stringify(notesData)), timerBoxes: timerBoxes, openedBoxes: Array.from(openedBoxIds), focusMode: focusMode }; const tN = Object.keys(b.notes).filter(k => { const v = b.notes[k]; return k !== 'general' && typeof v === 'string' && v.trim(); }).length; const jS = JSON.stringify(b, null, 2); if ('showSaveFilePicker' in window) { try { const fh = await window.showSaveFilePicker({ suggestedName: `Tiempo_Backup_${new Date().toISOString().slice(0,10)}.json`, types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }] }); const w = await fh.createWritable(); await w.write(jS); await w.close(); alert(`Guardado.\n\n${tN} notas exportadas.`); } catch (err) { if (err.name !== 'AbortError') { alert("Error."); } } } else { const bl = new Blob([jS], { type: "application/json" }); const u = URL.createObjectURL(bl); const a = document.createElement("a"); a.href = u; a.download = `Tiempo_Backup_${new Date().toISOString().slice(0,10)}.json`; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(u); alert(`Guardado.\n\n${tN} notas exportadas.`); } }
+async function syncExport() { 
+    flushNotesSave(); 
+    let b = { tasks: tasksData, entornos: entornosData, work: workConfig, block: blockConfig, day: dayConfig, markers: markersData, collapsed: collapsedMonths, trackedYears: trackedYears, timerStats: timerStats, timersList: timersList, notes: JSON.parse(JSON.stringify(notesData)), timerBoxes: timerBoxes, openedBoxes: Array.from(openedBoxIds), focusMode: focusMode }; 
+    
+    // Nuevo contador de notas (arrays)
+    let tN = 0;
+    Object.keys(b.notes).forEach(k => {
+        if (k !== 'general' && k !== 'projects' && Array.isArray(b.notes[k])) {
+            tN += b.notes[k].length;
+        }
+    });
+
+    const jS = JSON.stringify(b, null, 2); 
+    if ('showSaveFilePicker' in window) { 
+        try { 
+            const fh = await window.showSaveFilePicker({ suggestedName: `Tiempo_Backup_${new Date().toISOString().slice(0,10)}.json`, types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }] }); 
+            const w = await fh.createWritable(); 
+            await w.write(jS); 
+            await w.close(); 
+            alert(`Guardado.\n\n${tN} notas exportadas.`); 
+        } catch (err) { 
+            if (err.name !== 'AbortError') { alert("Error."); } 
+        } 
+    } else { 
+        const bl = new Blob([jS], { type: "application/json" }); 
+        const u = URL.createObjectURL(bl); 
+        const a = document.createElement("a"); 
+        a.href = u; 
+        a.download = `Tiempo_Backup_${new Date().toISOString().slice(0,10)}.json`; 
+        document.body.appendChild(a); 
+        a.click(); 
+        document.body.removeChild(a); 
+        URL.revokeObjectURL(u); 
+        alert(`Guardado.\n\n${tN} notas exportadas.`); 
+    } 
+}
 function syncImport(event) { const file = event.target.files[0]; if (!file) return; const r = new FileReader(); r.onload = function(e) { try { const d = JSON.parse(e.target.result); if (!d.tasks || !d.timersList) { alert("Inválido."); return; } if (confirm("¿Reemplazar TODOS los datos?")) { const nPF = d.notes ? Object.keys(d.notes).filter(k => k !== 'general' && typeof d.notes[k] === 'string' && d.notes[k].trim()).length : 0; if (d.tasks) safeSetItem('wkTasks', JSON.stringify(d.tasks)); if (d.entornos) safeSetItem('wkEntornos', JSON.stringify(d.entornos)); if (d.work) safeSetItem('wkWorkCfg', JSON.stringify(d.work)); if (d.block) safeSetItem('wkBlockCfg', JSON.stringify(d.block)); if (d.day) safeSetItem('wkDayCfg', JSON.stringify(d.day)); if (d.markers) safeSetItem('wkMarkers', JSON.stringify(d.markers)); if (d.collapsed) safeSetItem('wkCollapsedMonths', JSON.stringify(d.collapsed)); if (d.trackedYears) safeSetItem('wkYears', JSON.stringify(d.trackedYears)); if (d.timerStats) safeSetItem('wkTimerStats', JSON.stringify(d.timerStats)); if (d.timersList) safeSetItem('wkTimersList', JSON.stringify(d.timersList));         let nOK = true; if (d.notes && typeof d.notes === 'object') {
             const importedNotes = JSON.parse(JSON.stringify(d.notes));
             const dateRe = /^\d{4}-\d{2}-\d{2}$/;
@@ -4823,17 +4868,14 @@ function handleTimerCommand(data, userText) {
   return `Comando de temporizador detectado (${action}${timerName ? `: "${timerName}"` : ''}), pendiente de conectar con las funciones de temporizadores de tu app.`;
 }
 window.openNotesForDate = function(dateStr) {
-  // 1. Cerramos el modal de la IA
   if (typeof closeModal === 'function') {
     closeModal();
   }
 
-  // 2. Abrimos el modal de Notas
   if (typeof openNotesModal === 'function') {
     openNotesModal();
   }
 
-  // 3. Le decimos que cargue la fecha exacta que tocamos
   setTimeout(() => {
     const modeSel = document.getElementById('notes-mode');
     const picker = document.getElementById('notes-date-picker');
@@ -4842,6 +4884,12 @@ window.openNotesForDate = function(dateStr) {
       picker.value = dateStr;
       if (typeof toggleNotesMode === 'function') {
         toggleNotesMode();
+      }
+      if (typeof _updateNotesDateClearBtn === 'function') {
+        _updateNotesDateClearBtn();
+      }
+      if (typeof renderNotesList === 'function') {
+        renderNotesList();
       }
     }
   }, 150);

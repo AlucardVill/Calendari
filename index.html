@@ -1312,7 +1312,27 @@ body.focus-mode #focus-frame {
 #notes-top-bar { margin-bottom: 4px !important; }
 .notes-search-wrap { padding: 4px 8px !important; margin-bottom: 4px !important; }
 .notes-search-input { font-size: 0.78rem !important; }
-</style>    
+</style>  
+/* Estilo Notion para el editor */
+#notes-title-input {
+    font-size: 2rem !important;
+    font-weight: 800 !important;
+    margin-bottom: 16px !important;
+    margin-top: 8px !important;
+    padding: 0 !important;
+}
+#notes-main-textarea {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding-top: 0 !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+}
+/* Quitar márgenes gigantes al contenedor del editor */
+#notes-editor-view {
+    padding: 0 4px !important;
+}    
 </style>
 </head>
 <body>
@@ -1402,13 +1422,20 @@ body.focus-mode #focus-frame {
 
   <!-- VISTA EDITOR -->
   <div id="notes-editor-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
-    <div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
+      <div id="notes-editor-header" style="display:none; align-items:center; justify-content:space-between; margin-bottom:2px; flex-shrink:0;">
       <button class="notes-back-btn" onclick="closeNotesEditorToList()" title="Volver a la lista">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
       </button>
-      <div style="flex:1; min-width:0; display:flex; flex-direction:column; gap:1px;">
-        <div id="notes-editor-title" class="notes-editor-title"></div>
-        <div id="notes-editor-date" style="font-size:0.6rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.04em;"></div>
+      <div style="position:relative;">
+        <button class="notes-back-btn" onclick="toggleNoteMenu(event)" title="Opciones">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+        </button>
+        <div id="notes-dropdown-menu" style="display:none; position:absolute; top:35px; right:0; background:var(--card-solid); border:1px solid var(--border-input); border-radius:10px; box-shadow:var(--card-shadow); z-index:100; padding:6px; min-width:140px;">
+          <button onclick="deleteCurrentNote()" style="background:transparent; border:none; color:var(--sunday); padding:8px 12px; text-align:left; width:100%; font-size:0.8rem; font-weight:600; border-radius:6px; cursor:pointer; display:flex; align-items:center; gap:8px;">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="width:14px;height:14px;"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+            Eliminar nota
+          </button>
+        </div>
       </div>
     </div>
 
@@ -2183,9 +2210,7 @@ function openNoteEditor(noteId) {
             titleInput.value = found.note.title || '';
         }
         
-        document.getElementById('notes-editor-title').textContent = found.note.title || 'Sin título';
-        document.getElementById('notes-editor-date').textContent = getNotesDateLabel(found.dateKey);
-
+      
         undoStack = []; redoStack = []; lastSavedHtml = ta ? ta.innerHTML : '';
         setTimeout(() => { try { if(ta) ta.focus(); } catch(_) {} }, 80);
     } catch (err) {
@@ -2286,8 +2311,6 @@ function confirmDeleteNote(noteId) {
 }
  function syncNoteTitle(val) {
     const mode = document.getElementById('notes-mode').value;
-    const _tEl = document.getElementById('notes-editor-title');
-    if (_tEl) _tEl.textContent = val || 'Sin título';
 
     if (mode === 'projects' && activeProjectId) {
         notesData.projects[activeProjectId].name = val || 'Sin título';
@@ -2357,8 +2380,7 @@ function loadProjectContext() {
     ta.innerHTML = proj.html || '';
     const ti = document.getElementById('notes-title-input');
     if (ti) { ti.style.display = 'block'; ti.value = proj.name || ''; }
-    document.getElementById('notes-editor-title').textContent = proj.name || 'Sin título';
-    document.getElementById('notes-editor-date').textContent = 'Proyecto';
+    
 
     undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML;
 }
@@ -2762,13 +2784,11 @@ function saveMainNote() {
                 found.note.html = html;
                 found.note.title = titleVal || 'Sin título';
                 found.note.updatedAt = new Date().getTime();
-                const _tEl = document.getElementById('notes-editor-title');
-                if (_tEl) _tEl.textContent = found.note.title;
+                
             } else if (!isEmpty || titleVal) {
                 const n = createNoteForDate(d, titleVal || 'Sin título', html);
                 currentDateNoteId = n.id;
-                const _tEl2 = document.getElementById('notes-editor-title');
-                if (_tEl2) _tEl2.textContent = n.title;
+                
             }
         }
     } else if (m === 'projects') {

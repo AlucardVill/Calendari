@@ -1319,13 +1319,25 @@ body.focus-mode #focus-frame {
 #notes-top-bar { margin-bottom: 4px !important; }
 .notes-search-wrap { padding: 4px 8px !important; margin-bottom: 4px !important; }
 .notes-search-input { font-size: 0.78rem !important; }
- /* Título grande estilo Notion */
-#notes-title-input {
-    font-size: 2rem !important;
-    font-weight: 800 !important;
-    margin-bottom: 12px !important;
-    margin-top: 4px !important;
+/* Quitar márgenes extras */
+#notes-editor-view {
     padding: 0 !important;
+    margin: 0 !important;
+}
+
+/* El área de texto vuelve a tener su borde dorado pero sin margen superior */
+#notes-main-textarea {
+    border: 1px solid rgba(201, 167, 107, 0.6) !important;
+    background-color: rgba(0, 0, 0, 0.25) !important;
+    box-shadow: 0 15px 35px rgba(0, 0, 0, 0.9), 0 5px 15px rgba(0, 0, 0, 0.6) !important;
+    border-radius: 10px !important;
+    padding: 14px 14px 75px 14px !important;
+    margin: 0 !important;
+}
+
+/* Ocultar el antiguo título grande que ya no usamos */
+#notes-editor-title, #notes-editor-date {
+    display: none !important;
 }
 
 /* Recuperamos el área de texto con tu borde y sombra dorada */
@@ -1432,14 +1444,17 @@ body.focus-mode #focus-frame {
 
   <!-- VISTA EDITOR -->
   <div id="notes-editor-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
-      <div id="notes-editor-header" style="display:none; align-items:center; justify-content:space-between; margin-bottom:2px; flex-shrink:0;">
-      <button class="notes-back-btn" onclick="closeNotesEditorToList()" title="Volver a la lista">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
-      </button>
-      <div style="position:relative;">
-      <button class="notes-back-btn" onclick="toggleNoteMenu(event)" title="Opciones">
-  <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg>
-</button> 
+       <div id="notes-editor-header" style="display:none; align-items:center; justify-content:space-between; margin-bottom:8px; flex-shrink:0; padding: 0;">
+      <div style="display:flex; align-items:center; flex:1; min-width:0; gap:4px;">
+        <button class="notes-back-btn" onclick="closeNotesEditorToList()" title="Volver a la lista">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
+        </button>
+        <input type="text" id="notes-title-input" placeholder="Título..." style="flex:1; min-width:0; background:transparent; border:none; outline:none; color:var(--text); font-family:inherit; font-size:1rem; font-weight:700; padding:0;" oninput="syncNoteTitle(this.value)">
+      </div>
+      <div style="position:relative; display:flex; align-items:center;">
+        <button class="notes-back-btn" onclick="toggleNoteMenu(event)" title="Opciones">
+          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="20" cy="12" r="2"/></svg>
+        </button>
         <div id="notes-dropdown-menu" style="display:none; position:absolute; top:35px; right:0; background:var(--card-solid); border:1px solid var(--border-input); border-radius:10px; box-shadow:var(--card-shadow); z-index:100; padding:6px; min-width:140px;">
           <button onclick="deleteCurrentNote()" style="background:transparent; border:none; color:var(--sunday); padding:8px 12px; text-align:left; width:100%; font-size:0.8rem; font-weight:600; border-radius:6px; cursor:pointer; display:flex; align-items:center; gap:8px;">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="width:14px;height:14px;"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
@@ -1447,12 +1462,11 @@ body.focus-mode #focus-frame {
           </button>
         </div>
       </div>
-    </div>
-
+    </div> 
     <div id="notes-project-nav"></div>
     
     <!-- CAMPO DE TÍTULO (El que faltaba) -->
-    <input type="text" id="notes-title-input" placeholder="Título de la nota..." style="display:none; width:100%; background:transparent; border:none; outline:none; color:var(--text); font-family:Georgia, serif; font-size:1.4rem; font-weight:700; margin-bottom:8px; padding:4px 0;" oninput="syncNoteTitle(this.value)">
+   
 
     <div id="notes-main-textarea" contenteditable="true" spellcheck="false" style="flex:1 1 auto;height:0;min-height:100px;width:100%;box-sizing:border-box;resize:none;overflow-y:auto;border:1px solid var(--border-input);color:var(--text);border-radius:10px;padding:14px 14px 75px 14px;font-family:Georgia,'Times New Roman',serif;font-size:1rem;outline:none;white-space:pre-wrap;" oninput="saveMainNote()"></div>
 
@@ -2055,7 +2069,11 @@ function getFilteredNotes() {
         return (Number(b.note.updatedAt) || 0) - (Number(a.note.updatedAt) || 0); // Modificado recientemente primero
     });
 
-    projNotes.sort((a, b) => (Number(b.note.updatedAt) || 0) - (Number(a.note.updatedAt) || 0));  
+     projNotes.sort((a, b) => {
+        const timeA = Number(a.note.updatedAt) || 0;
+        const timeB = Number(b.note.updatedAt) || 0;
+        return timeB - timeA;
+    }); 
 
     return [...dayNotes, ...projNotes];
 }

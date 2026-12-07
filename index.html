@@ -2010,15 +2010,15 @@ function getFilteredNotes() {
     const dayNotes = results.filter(r => r.type === 'date');
     const projNotes = results.filter(r => r.type === 'project');
 
-    dayNotes.sort((a, b) => {
+      dayNotes.sort((a, b) => {
         const aF = a.dateKey > todayISO;
         const bF = b.dateKey > todayISO;
         if (aF !== bF) return aF ? 1 : -1; // Notas futuras al final
         if (a.dateKey !== b.dateKey) return b.dateKey.localeCompare(a.dateKey); // Día más reciente primero
-        return (b.note.updatedAt || 0) - (a.note.updatedAt || 0); // Modificado recientemente primero
+        return (Number(b.note.updatedAt) || 0) - (Number(a.note.updatedAt) || 0); // Modificado recientemente primero
     });
 
-    projNotes.sort((a, b) => (b.note.updatedAt || 0) - (a.note.updatedAt || 0));
+    projNotes.sort((a, b) => (Number(b.note.updatedAt) || 0) - (Number(a.note.updatedAt) || 0));  
 
     return [...dayNotes, ...projNotes];
 }
@@ -2139,6 +2139,20 @@ function openNoteEditor(noteId) {
         const editorView = document.getElementById('notes-editor-view');
         const header = document.getElementById('notes-editor-header');
         const wikiBtn = document.getElementById('btn-wiki-link');
+        const topBar = document.getElementById('notes-top-bar');
+        const toolbar = document.querySelector('.notes-format-toolbar');
+        const timeBtn = document.querySelector('.notes-time-btn');
+
+        // Ocultamos la vista de lista y la barra de arriba (desplegable y calendario)
+        if (listView) listView.style.display = 'none';
+        if (topBar) topBar.style.display = 'none'; 
+        
+        // Mostramos el editor y mantenemos la barra inferior de herramientas
+        if (editorView) editorView.style.display = 'flex';
+        if (header) header.style.display = 'flex';
+        if (toolbar) toolbar.style.display = 'flex'; 
+        if (timeBtn) timeBtn.style.display = 'flex';
+        if (document.getElementById('notes-project-nav')) document.getElementById('notes-project-nav').style.display = 'none';
 
         if (mode === 'projects' || (notesData.projects && notesData.projects[noteId])) {
             if (mode !== 'projects') {
@@ -2146,40 +2160,34 @@ function openNoteEditor(noteId) {
                 localStorage.setItem('wkNotesLastMode', 'projects');
             }
             activeProjectId = noteId;
-            
-            listView.style.display = 'none';
-            editorView.style.display = 'flex';
-            header.style.display = 'flex';
-            document.querySelector('.notes-format-toolbar').style.display = 'flex';
-            document.querySelector('.notes-time-btn').style.display = 'flex';
-            document.getElementById('notes-project-nav').style.display = 'none'; // Eliminamos la ruta
-            if (wikiBtn) wikiBtn.style.display = 'flex'; // Mostrar enlace
-            
+            if (wikiBtn) wikiBtn.style.display = 'flex'; 
             loadProjectContext();
             return;
         }
 
+        // Si es nota de fecha
         const found = findNoteById(noteId);
         if (!found) { alert("No se encontró la nota."); return; }
         currentDateNoteId = found.note.id;
 
-        listView.style.display = 'none';
-        editorView.style.display = 'flex';
-        header.style.display = 'flex';
-        document.querySelector('.notes-format-toolbar').style.display = 'flex';
-        document.querySelector('.notes-time-btn').style.display = 'flex';
-        document.getElementById('notes-project-nav').style.display = 'none'; 
-        if (wikiBtn) wikiBtn.style.display = 'none'; // Ocultar enlace en notas normales
-
-        document.getElementById('notes-main-textarea').innerHTML = found.note.html || '';
-        document.getElementById('notes-main-textarea').style.display = 'block';
-        titleInput.style.display = 'block';
-        titleInput.value = found.note.title || '';
+        if (wikiBtn) wikiBtn.style.display = 'none';
+        
+        const ta = document.getElementById('notes-main-textarea');
+        if (ta) {
+            ta.innerHTML = found.note.html || '';
+            ta.style.display = 'block';
+        }
+        
+        if (titleInput) {
+            titleInput.style.display = 'block';
+            titleInput.value = found.note.title || '';
+        }
+        
         document.getElementById('notes-editor-title').textContent = found.note.title || 'Sin título';
         document.getElementById('notes-editor-date').textContent = getNotesDateLabel(found.dateKey);
 
-        undoStack = []; redoStack = []; lastSavedHtml = document.getElementById('notes-main-textarea').innerHTML;
-        setTimeout(() => { try { document.getElementById('notes-main-textarea').focus(); } catch(_) {} }, 80);
+        undoStack = []; redoStack = []; lastSavedHtml = ta ? ta.innerHTML : '';
+        setTimeout(() => { try { if(ta) ta.focus(); } catch(_) {} }, 80);
     } catch (err) {
         alert("⚠️ Error al abrir la nota:\n" + err.message);
     }
@@ -2191,10 +2199,13 @@ function closeNotesEditorToList() {
     document.getElementById('notes-editor-header').style.display = 'none';
     document.getElementById('notes-list-view').style.display = 'flex';
     
+    // Volvemos a mostrar la barra superior
+    const topBar = document.getElementById('notes-top-bar');
+    if (topBar) topBar.style.display = 'flex';
+    
     const mode = document.getElementById('notes-mode').value;
     if (mode === 'projects') {
-        activeProjectId = 'proj_root';
-        projectPath = ['proj_root'];
+        activeProjectId = null;
     } else {
         if (currentDateNoteId) {
             const found = findNoteById(currentDateNoteId);
@@ -2747,10 +2758,10 @@ function saveMainNote() {
             const titleVal = document.getElementById('notes-title-input').value.trim();
             const isEmpty = !html || html.trim() === '' || html === '<br>' || html === '<div><br></div>';
             const found = currentDateNoteId ? findNoteById(currentDateNoteId) : null;
-            if (found) {
+                       if (found) {
                 found.note.html = html;
                 found.note.title = titleVal || 'Sin título';
-                found.note.updatedAt = Date.now();
+                found.note.updatedAt = new Date().getTime();
                 const _tEl = document.getElementById('notes-editor-title');
                 if (_tEl) _tEl.textContent = found.note.title;
             } else if (!isEmpty || titleVal) {

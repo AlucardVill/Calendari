@@ -2006,8 +2006,9 @@ function getFilteredNotes() {
             const content = (() => { const tmp = document.createElement('div'); tmp.innerHTML = p.html || ''; return (tmp.textContent || '').toLowerCase(); })();
             if (q && !title.includes(q) && !content.includes(q)) return;
             
+                     const uAt = Number(p.updatedAt) || Number(p.createdAt) || Date.now();
             results.push({
-                note: { ...p, id: k, title: p.name, html: p.html, updatedAt: p.updatedAt || p.createdAt || Date.now() },
+                note: { ...p, id: k, title: p.name, html: p.html, updatedAt: uAt },
                 dateKey: 'project',
                 type: 'project'
             });
@@ -2069,11 +2070,9 @@ function getFilteredNotes() {
         return (Number(b.note.updatedAt) || 0) - (Number(a.note.updatedAt) || 0); // Modificado recientemente primero
     });
 
-     projNotes.sort((a, b) => {
-        const timeA = Number(a.note.updatedAt) || 0;
-        const timeB = Number(b.note.updatedAt) || 0;
-        return timeB - timeA;
-    }); 
+      projNotes.sort((a, b) => {
+        return (b.note.updatedAt || 0) - (a.note.updatedAt || 0);
+    });   
 
     return [...dayNotes, ...projNotes];
 }
@@ -2157,7 +2156,16 @@ function renderNotesList() {
         let preview = extractPreviewText(note.html, 120);
         if (!preview) preview = '(sin contenido)';
         
-        let dateLabel = type === 'project' ? 'Proyecto' : getNotesDateLabel(dateKey);
+           let dateLabel = '';
+        if (type === 'project') {
+            const d = new Date(note.updatedAt || Date.now());
+            const pad = n => String(n).padStart(2, '0');
+            const dk = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+            const timeStr = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+            dateLabel = `${getNotesDateLabel(dk)} ${timeStr}`;
+        } else {
+            dateLabel = getNotesDateLabel(dateKey);
+        }
         const tagHTML = type === 'project' ? `<span style="font-size:0.55rem; background:color-mix(in srgb, var(--accent) 15%, transparent); color:var(--accent); padding:1px 5px; border-radius:4px; font-weight:700; margin-left:6px; vertical-align:middle;">PROYECTO</span>` : '';
         
         // Borde dorado si es del futuro

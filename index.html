@@ -1876,6 +1876,7 @@ function openNotesModal() {
     openModal();
 }
 let activeProjectId = 'proj_root';
+let projectHistory = [];
 let projectPath = []; // Guarda la ruta de IDs por donde hemos pasado
 
 function toggleNotesMode() { 
@@ -2222,7 +2223,8 @@ function openNoteEditor(noteId) {
                 document.getElementById('notes-mode').value = 'projects';
                 localStorage.setItem('wkNotesLastMode', 'projects');
             }
-            activeProjectId = noteId;
+                       activeProjectId = noteId;
+            projectHistory = [noteId]; // Reiniciamos el historial al entrar desde la lista
             if (wikiBtn) wikiBtn.style.display = 'flex'; 
             loadProjectContext();
             return;
@@ -2256,17 +2258,20 @@ function openNoteEditor(noteId) {
 function closeNotesEditorToList() {
     saveMainNote();
     
-    document.getElementById('notes-editor-view').style.display = 'none';
-    document.getElementById('notes-editor-header').style.display = 'none';
-    document.getElementById('notes-list-view').style.display = 'flex';
-    
-    // Volvemos a mostrar la barra superior
-    const topBar = document.getElementById('notes-top-bar');
-    if (topBar) topBar.style.display = 'flex';
-    
     const mode = document.getElementById('notes-mode').value;
+    
     if (mode === 'projects') {
-        activeProjectId = null;
+        // Si hay más de 1 nota en el historial, volvemos a la anterior
+        if (projectHistory.length > 1) {
+            projectHistory.pop(); // Borramos la nota actual del historial
+            activeProjectId = projectHistory[projectHistory.length - 1]; // Vamos a la anterior
+            loadProjectContext(); // Recargamos el editor con la nota padre
+            return; // Detenemos la función aquí (no salimos al listado)
+        } else {
+            // Si no hay más atrás, limpiamos y salimos al listado
+            projectHistory = [];
+            activeProjectId = null;
+        }
     } else {
         if (currentDateNoteId) {
             const found = findNoteById(currentDateNoteId);
@@ -2281,6 +2286,16 @@ function closeNotesEditorToList() {
         }
         currentDateNoteId = null;
     }
+
+    // Ocultar editor y mostrar listado
+    document.getElementById('notes-editor-view').style.display = 'none';
+    document.getElementById('notes-editor-header').style.display = 'none';
+    document.getElementById('notes-list-view').style.display = 'flex';
+    
+    // Restaurar barra superior
+    const topBar = document.getElementById('notes-top-bar');
+    if (topBar) topBar.style.display = 'flex';
+    
     renderNotesList();
 }
 
@@ -2473,8 +2488,8 @@ function insertWikiLink() {
     saveMainNote();
     
     // Navegar a ella
-    activeProjectId = newId;
-    loadProjectContext();
+       activeProjectId = newId;
+    projectHistory.push(newId);
     setTimeout(() => { 
         const ti = document.getElementById('notes-title-input');
         if (ti) { ti.focus(); ti.select(); }
@@ -2534,12 +2549,12 @@ document.getElementById('notes-main-textarea').addEventListener('pointerup', (e)
     // Si fue un toque rápido, navegar
     if (lastPressedLink && !isLongPress) {
         const targetId = lastPressedLink.dataset.target;
-        if (targetId && notesData.projects[targetId]) {
-            saveMainNote();
-            activeProjectId = targetId;
-            projectPath.push(targetId);
-            loadProjectContext();
-        }
+                    if (targetId && notesData.projects[targetId]) {
+                    saveMainNote();
+                    activeProjectId = targetId;
+                    projectHistory.push(targetId); // Guardamos a dónde vamos
+                    loadProjectContext();
+                }  
     }
     lastPressedLink = null;
     isLongPress = false;

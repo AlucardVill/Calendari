@@ -1394,11 +1394,7 @@ body.focus-mode #focus-frame {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M6 6l12 12M18 6l-12 12"/></svg>
       </button>
     </div>
-    
-    <!-- Aquí es donde se pintan las notas -->
     <div id="notes-list" class="notes-list"></div>
-    
-    <!-- Botón flotante para añadir -->
     <button id="notes-fab" class="notes-fab" onclick="onNotesFabClick()" title="Nueva nota" aria-label="Nueva nota">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>
     </button>
@@ -1406,7 +1402,7 @@ body.focus-mode #focus-frame {
 
   <!-- VISTA EDITOR -->
   <div id="notes-editor-view" style="display:none; flex:1 1 auto; min-height:0; flex-direction:column; position:relative;">
-     <div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
+    <div id="notes-editor-header" style="display:none; align-items:center; gap:8px; margin-bottom:6px; flex-shrink:0;">
       <button class="notes-back-btn" onclick="closeNotesEditorToList()" title="Volver a la lista">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
       </button>
@@ -1414,22 +1410,11 @@ body.focus-mode #focus-frame {
         <div id="notes-editor-title" class="notes-editor-title"></div>
         <div id="notes-editor-date" style="font-size:0.6rem; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:0.04em;"></div>
       </div>
-      <div style="position:relative;">
-        <button class="notes-back-btn" onclick="toggleNoteMenu(event)" title="Opciones">
-          <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
-        </button>
-        <div id="notes-dropdown-menu" style="display:none; position:absolute; top:35px; right:0; background:var(--card-solid); border:1px solid var(--border-input); border-radius:10px; box-shadow:var(--card-shadow); z-index:100; padding:6px; min-width:140px;">
-          <button onclick="deleteCurrentNote()" style="background:transparent; border:none; color:var(--sunday); padding:8px 12px; text-align:left; width:100%; font-size:0.8rem; font-weight:600; border-radius:6px; cursor:pointer; display:flex; align-items:center; gap:8px;">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="width:14px;height:14px;"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
-            Eliminar nota
-          </button>
-        </div>
-      </div>
     </div>
 
-      <div id="notes-project-nav"></div>
-
-    <!-- Título separado estilo Notion -->
+    <div id="notes-project-nav"></div>
+    
+    <!-- CAMPO DE TÍTULO (El que faltaba) -->
     <input type="text" id="notes-title-input" placeholder="Título de la nota..." style="display:none; width:100%; background:transparent; border:none; outline:none; color:var(--text); font-family:Georgia, serif; font-size:1.4rem; font-weight:700; margin-bottom:8px; padding:4px 0;" oninput="syncNoteTitle(this.value)">
 
     <div id="notes-main-textarea" contenteditable="true" spellcheck="false" style="flex:1 1 auto;height:0;min-height:100px;width:100%;box-sizing:border-box;resize:none;overflow-y:auto;border:1px solid var(--border-input);color:var(--text);border-radius:10px;padding:14px 14px 75px 14px;font-family:Georgia,'Times New Roman',serif;font-size:1rem;outline:none;white-space:pre-wrap;" oninput="saveMainNote()"></div>
@@ -1843,51 +1828,57 @@ let activeProjectId = 'proj_root';
 let projectPath = []; // Guarda la ruta de IDs por donde hemos pasado
 
 function toggleNotesMode() { 
-    const m = document.getElementById('notes-mode').value; 
-    localStorage.setItem('wkNotesLastMode', m); 
-    
-    const p = document.getElementById('notes-date-picker'); 
-    const ta = document.getElementById('notes-main-textarea'); 
-    const nav = document.getElementById('notes-project-nav');
-    const toolbar = document.querySelector('.notes-format-toolbar');
-    const timeBtn = document.querySelector('.notes-time-btn');
-    const listView = document.getElementById('notes-list-view');
-    const editorView = document.getElementById('notes-editor-view');
-    const editorHeader = document.getElementById('notes-editor-header');
-    const titleInput = document.getElementById('notes-title-input');
-    
-    p.style.display = 'none'; 
-    nav.style.display = 'none';
-    ta.dataset.currentNoteId = "";
-    currentDateNoteId = null;
-    
-      if (m === 'projects') {
-        listView.style.display = 'flex';
-        editorView.style.display = 'none';
-        editorHeader.style.display = 'none';
-        renderNotesList();
-        return;
+    try {
+        const m = document.getElementById('notes-mode').value; 
+        localStorage.setItem('wkNotesLastMode', m); 
+        
+        const p = document.getElementById('notes-date-picker'); 
+        const ta = document.getElementById('notes-main-textarea'); 
+        const toolbar = document.querySelector('.notes-format-toolbar');
+        const timeBtn = document.querySelector('.notes-time-btn');
+        const listView = document.getElementById('notes-list-view');
+        const editorView = document.getElementById('notes-editor-view');
+        const editorHeader = document.getElementById('notes-editor-header');
+        const titleInput = document.getElementById('notes-title-input');
+        
+        if (p) p.style.display = 'none'; 
+        if (ta) ta.dataset.currentNoteId = "";
+        currentDateNoteId = null;
+        
+        if (m === 'date') {
+            if (p) p.style.display = 'flex';
+            if (listView) listView.style.display = 'flex';
+            if (editorView) editorView.style.display = 'none';
+            if (editorHeader) editorHeader.style.display = 'none';
+            if (typeof _updateNotesDateClearBtn === 'function') _updateNotesDateClearBtn();
+            if (typeof renderNotesList === 'function') renderNotesList();
+            return;
+        }
+        
+        if (m === 'projects') {
+            if (listView) listView.style.display = 'flex';
+            if (editorView) editorView.style.display = 'none';
+            if (editorHeader) editorHeader.style.display = 'none';
+            if (typeof renderNotesList === 'function') renderNotesList();
+            return;
+        }
+        
+        // MODO GENERAL
+        if (listView) listView.style.display = 'none';
+        if (editorView) editorView.style.display = 'flex';
+        if (editorHeader) editorHeader.style.display = 'none';
+        if (titleInput) titleInput.style.display = 'none'; 
+        if (ta) {
+            ta.style.display = 'block';
+            ta.innerHTML = notesData.general || ''; 
+        }
+        if (toolbar) toolbar.style.display = 'flex';
+        if (timeBtn) timeBtn.style.display = 'flex';
+        
+        undoStack = []; redoStack = []; lastSavedHtml = ta ? ta.innerHTML : ''; 
+    } catch(e) {
+        console.error(e);
     }
-    
-    if (m === 'projects') {
-        listView.style.display = 'flex';
-        editorView.style.display = 'none';
-        editorHeader.style.display = 'none';
-        renderNotesList(); // Ahora muestra la lista de proyectos
-        return;
-    }
-    
-    // MODO GENERAL
-    listView.style.display = 'none';
-    editorView.style.display = 'flex';
-    editorHeader.style.display = 'none';
-    titleInput.style.display = 'none'; // Ocultamos título en generales
-    ta.style.display = 'block';
-    if (toolbar) toolbar.style.display = 'flex';
-    if (timeBtn) timeBtn.style.display = 'flex';
-    ta.innerHTML = notesData.general || ''; 
-    
-    undoStack = []; redoStack = []; lastSavedHtml = ta.innerHTML; 
 }
 // =========================================
 // VISTA LISTA DE NOTAS (modo Por Fecha)

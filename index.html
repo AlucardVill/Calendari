@@ -2256,8 +2256,16 @@ function openNoteEditor(noteId) {
     }
 }
 function closeNotesEditorToList() {
+    const ta = document.getElementById('notes-main-textarea');
+    // 1. Quitamos el foco del teclado. Esto obliga al móvil a entregar las últimas letras que escribiste.
+    if (ta) ta.blur();
+    
+    // 2. Guardamos la nota en la memoria
     saveMainNote();
     
+    // 3. Forzamos que se guarde INMEDIATAMENTE en el almacenamiento del teléfono (ignorando el retraso de 400ms)
+    flushNotesSave();
+
     const mode = document.getElementById('notes-mode').value;
     
     if (mode === 'projects') {
@@ -2485,7 +2493,9 @@ function insertWikiLink() {
     restoreSelection();
     const linkHTML = `<span class="wiki-link" contenteditable="false" data-target="${newId}">Nueva nota</span>&nbsp;`;
     document.execCommand('insertHTML', false, linkHTML);
+    if (ta) ta.blur(); // <--- AÑADE ESTO
     saveMainNote();
+    flushNotesSave(); // <--- Y AÑADE ESTO
     
     // Navegar a ella
        activeProjectId = newId;

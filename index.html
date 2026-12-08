@@ -2825,13 +2825,13 @@ let isUndoRedoAction = false;
 let lastSavedHtml = '';
     let isClosingNote = false;
 function saveMainNote() { 
-     if (isClosingNote) return; // EL ESCUDO: Si estamos cerrando, no guardes nada.
-    try {
-        const m = document.getElementById('notes-mode').value; 
-        // ... (el resto de tu función sigue igual)
+    if (typeof isClosingNote !== 'undefined' && isClosingNote) return; 
+    
     try {
         const m = document.getElementById('notes-mode').value; 
         const ta = document.getElementById('notes-main-textarea'); 
+        if (!ta) return;
+
         if (!isUndoRedoAction && typeof enforcePendingTypingFont === 'function') enforcePendingTypingFont(ta);
         
         if (!isUndoRedoAction) {

@@ -2256,54 +2256,45 @@ function openNoteEditor(noteId) {
     }
 }
 function closeNotesEditorToList() {
-    isClosingNote = true; // 🛡️ Activamos el escudo
-    
     const ta = document.getElementById('notes-main-textarea');
     const titleInput = document.getElementById('notes-title-input');
     
-    saveMainNote(); // Guardamos el texto real
-    flushNotesSave(); // Lo escribimos en el disco del teléfono
+    // 1. Guardamos la foto del texto actual ANTES de cerrar el teclado
+    saveMainNote(); 
+    flushNotesSave();
     
-    if (ta) ta.blur(); // El teclado se cierra (aquí es donde Android intentaba borrar)
+    // 2. Cerramos el teclado
+    if (ta) ta.blur();
     if (titleInput) titleInput.blur();
 
-    const mode = document.getElementById('notes-mode').value;
-    
-    if (mode === 'projects') {
-        if (projectHistory.length > 1) {
-            projectHistory.pop(); 
-            activeProjectId = projectHistory[projectHistory.length - 1]; 
-            loadProjectContext(); 
-            isClosingNote = false; // 🛡️ Apagamos el escudo
-            return; 
-        } else {
-            projectHistory = [];
-            activeProjectId = null;
-        }
-    } else {
-        if (currentDateNoteId) {
-            const found = findNoteById(currentDateNoteId);
-            if (found) {
-                const txt = (found.note.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
-                const titleTxt = titleInput ? titleInput.value.trim() : '';
-                if (!txt && !titleTxt) {
-                    deleteNoteById(currentDateNoteId);
-                    scheduleNotesSave();
-                }
+    // 3. Esperamos 50ms a que Android termine de cerrar el teclado
+    setTimeout(() => {
+        const mode = document.getElementById('notes-mode').value;
+        
+        if (mode === 'projects') {
+            if (projectHistory.length > 1) {
+                projectHistory.pop(); 
+                activeProjectId = projectHistory[projectHistory.length - 1]; 
+                loadProjectContext(); 
+                return; 
+            } else {
+                projectHistory = [];
+                activeProjectId = null;
             }
+        } else {
+            currentDateNoteId = null;
         }
-        currentDateNoteId = null;
-    }
 
-    document.getElementById('notes-editor-view').style.display = 'none';
-    document.getElementById('notes-editor-header').style.display = 'none';
-    document.getElementById('notes-list-view').style.display = 'flex';
-    
-    const topBar = document.getElementById('notes-top-bar');
-    if (topBar) topBar.style.display = 'flex';
-    
-    renderNotesList();
-    isClosingNote = false; // 🛡️ Apagamos el escudo al terminar
+        // 4. Cambiamos a la vista de lista
+        document.getElementById('notes-editor-view').style.display = 'none';
+        document.getElementById('notes-editor-header').style.display = 'none';
+        document.getElementById('notes-list-view').style.display = 'flex';
+        
+        const topBar = document.getElementById('notes-top-bar');
+        if (topBar) topBar.style.display = 'flex';
+        
+        renderNotesList();
+    }, 50); 
 }
 function onNotesFabClick() {
     const mode = document.getElementById('notes-mode').value;

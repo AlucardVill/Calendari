@@ -2257,54 +2257,59 @@ function openNoteEditor(noteId) {
 }
 function closeNotesEditorToList() {
     const ta = document.getElementById('notes-main-textarea');
-    // 1. Quitamos el foco del teclado. Esto obliga al móvil a entregar las últimas letras que escribiste.
-    if (ta) ta.blur();
+    const titleInput = document.getElementById('notes-title-input');
     
-    // 2. Guardamos la nota en la memoria
+    // 1. Guardado rápido de seguridad
     saveMainNote();
     
-    // 3. Forzamos que se guarde INMEDIATAMENTE en el almacenamiento del teléfono (ignorando el retraso de 400ms)
-    flushNotesSave();
-
-    const mode = document.getElementById('notes-mode').value;
+    // 2. Quitamos el foco para obligar al teclado a soltar el último párrafo
+    if (ta) ta.blur();
+    if (titleInput) titleInput.blur();
     
-    if (mode === 'projects') {
-        // Si hay más de 1 nota en el historial, volvemos a la anterior
-        if (projectHistory.length > 1) {
-            projectHistory.pop(); // Borramos la nota actual del historial
-            activeProjectId = projectHistory[projectHistory.length - 1]; // Vamos a la anterior
-            loadProjectContext(); // Recargamos el editor con la nota padre
-            return; // Detenemos la función aquí (no salimos al listado)
+    // 3. Damos 250ms (un parpadeo) para que el móvil procese las letras pendientes
+    setTimeout(() => {
+        // 4. Guardado definitivo con el texto completo
+        saveMainNote();
+        flushNotesSave();
+
+        const mode = document.getElementById('notes-mode').value;
+        
+        if (mode === 'projects') {
+            if (projectHistory.length > 1) {
+                projectHistory.pop(); 
+                activeProjectId = projectHistory[projectHistory.length - 1]; 
+                loadProjectContext(); 
+                return; 
+            } else {
+                projectHistory = [];
+                activeProjectId = null;
+            }
         } else {
-            // Si no hay más atrás, limpiamos y salimos al listado
-            projectHistory = [];
-            activeProjectId = null;
-        }
-    } else {
-        if (currentDateNoteId) {
-            const found = findNoteById(currentDateNoteId);
-            if (found) {
-                const txt = (found.note.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
-                const titleTxt = document.getElementById('notes-title-input').value.trim();
-                if (!txt && !titleTxt) {
-                    deleteNoteById(currentDateNoteId);
-                    scheduleNotesSave();
+            if (currentDateNoteId) {
+                const found = findNoteById(currentDateNoteId);
+                if (found) {
+                    const txt = (found.note.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+                    const titleTxt = titleInput ? titleInput.value.trim() : '';
+                    if (!txt && !titleTxt) {
+                        deleteNoteById(currentDateNoteId);
+                        scheduleNotesSave();
+                    }
                 }
             }
+            currentDateNoteId = null;
         }
-        currentDateNoteId = null;
-    }
 
-    // Ocultar editor y mostrar listado
-    document.getElementById('notes-editor-view').style.display = 'none';
-    document.getElementById('notes-editor-header').style.display = 'none';
-    document.getElementById('notes-list-view').style.display = 'flex';
-    
-    // Restaurar barra superior
-    const topBar = document.getElementById('notes-top-bar');
-    if (topBar) topBar.style.display = 'flex';
-    
-    renderNotesList();
+        // Ocultar editor y mostrar listado
+        document.getElementById('notes-editor-view').style.display = 'none';
+        document.getElementById('notes-editor-header').style.display = 'none';
+        document.getElementById('notes-list-view').style.display = 'flex';
+        
+        // Restaurar barra superior
+        const topBar = document.getElementById('notes-top-bar');
+        if (topBar) topBar.style.display = 'flex';
+        
+        renderNotesList();
+    }, 250); // <-- 250 milisegundos para que el teclado no pierda los párrafos
 }
 
 function onNotesFabClick() {
@@ -2817,6 +2822,7 @@ function enforcePendingTypingFont(ta) {
 }
 
 function saveMainNote() { 
+    try {
     const m = document.getElementById('notes-mode').value; 
     const ta = document.getElementById('notes-main-textarea'); 
     if (!isUndoRedoAction) enforcePendingTypingFont(ta);
@@ -2873,6 +2879,7 @@ let undoStack = [];
 let redoStack = [];
 let isUndoRedoAction = false;
 let lastSavedHtml = '';
+} catch(e) {}    
 function saveSelection() { if (window.getSelection) { const s = window.getSelection(); if (s.getRangeAt && s.rangeCount) _savedRange = s.getRangeAt(0); } else if (document.selection && document.selection.createRange) _savedRange = document.selection.createRange(); }
 function restoreSelection() { if (_savedRange) { if (window.getSelection) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(_savedRange); } else if (document.selection && _savedRange.select) _savedRange.select(); } }
     function formatDoc(cmd, val) { 
@@ -3230,8 +3237,76 @@ function renderQuarterDetailBodyInto(bodyEl, win) { if (!bodyEl) return; const q
 function openMetricsModal() { document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none'); document.getElementById('ms-title').innerText = `Cumplimiento T${selectedQuarter + 1} · ${selectedYear}`; renderMetricsModalBody(selectedQuarter); document.getElementById('modal-content-metrics').style.display = 'block'; switchPanelState('modal-content-metrics'); openModal(); }
 function renderMetricsModalBody(q) { let h = ''; let qT = 0, qD = 0; for (let m = 0; m < 3; m++) { const mI = q * 3 + m; let mT = 0, mD = 0; for (let w = 0; w <= 5; w++) { const ts = tasksData[`${selectedYear}-${mI * 10 + w}`] || []; mT += ts.length; mD += ts.filter(t => t.done).length; } const mP = mT === 0 ? 0 : (mD / mT) * 100; h += `<div class="m-bar-row"><div class="m-label">${escapeHtml(meses[mI])}</div><div class="m-progress"><div class="m-fill" style="width:${mP}%"></div></div><div class="m-pct">${Math.round(mP)}%</div></div>`; qT += mT; qD += mD; } const qP = qT === 0 ? 0 : (qD / qT) * 100; h += `<div class="m-bar-row" style="margin-top:18px;padding-top:18px;border-top:1px solid var(--border);"><div class="m-label" style="color:var(--text);font-weight:700;">T${q + 1}</div><div class="m-progress"><div class="m-fill" style="width:${qP}%;background:var(--year-bar);"></div></div><div class="m-pct">${Math.round(qP)}%</div></div>`; let tT = timerStats.length; let sT = timerStats.filter(t => t.success).length; let tP = tT === 0 ? 0 : (sT / tT) * 100; h += `<div class="m-bar-row" style="margin-top:18px;padding-top:18px;border-top:1px solid var(--border);"><div class="m-label" style="color:var(--text);font-weight:700;">Temporizador</div><div class="m-progress"><div class="m-fill" style="width:${tP}%;background:var(--accent);"></div></div><div class="m-pct">${Math.round(tP)}% (${sT}/${tT})</div></div>`; document.getElementById('ms-body').innerHTML = h; }
 function openModal() { if (activeMainPanelId) { const k = 'main-' + activeMainPanelId.replace('modal-content-',''); if (minimizedWindows.has(k)) { minimizedWindows.delete(k); renderMinimizedBar(); persistMinimized(); } } document.getElementById('modal-overlay').classList.add('active'); updateBodyOverflow(); updateTimersDisplayValues(); updateMinimizeBtnVisibility(); }
-function closeModal(e) { if (notesPinned && activeMainPanelId === 'modal-content-notes') return; if (e && e.target.id !== 'modal-overlay') return; flushNotesSave(); if (activeMainPanelId) saveModalState(document.getElementById('main-modal-card'), getMainPanelStateKey()); try { saveModalState(document.getElementById('dual-notes-card'), 'wkModalState-dual-notes'); } catch(_) {} document.getElementById('modal-overlay').classList.remove('active'); document.getElementById('modal-overlay').classList.remove('dual-mode-active'); document.getElementById('main-modal-card').classList.remove('wide'); document.getElementById('main-modal-card').classList.remove('notes-active'); document.getElementById('main-modal-card').classList.remove('notes-pinned'); notesPinned = false; document.getElementById('dual-notes-card').style.display = 'none'; editingEntornoId = null; currentTimerForMenu = null; editingNewBoxContext = null; currentBoxForContents = null; ['work','marker','block','day','daystats','taskcreate','metrics','general','goal','addtimer','notes','timecalc','history','timermenu','newbox','boxcontents','focus','ai'].forEach(id => { const el = document.getElementById('modal-content-' + id); if (el) el.style.display = 'none'; }); activeMainPanelId = null; updateMinimizeBtnVisibility(); updateBodyOverflow(); updateTimersDisplayValues(); }
-function setCalcMode(mode) { calcMode = mode; const bI = document.getElementById('calc-mode-btn-interval'); const bA = document.getElementById('calc-mode-btn-add'); if (bI) bI.classList.toggle('active', mode === 'interval'); if (bA) bA.classList.toggle('active', mode === 'add'); const fI = document.getElementById('calc-interval-fields'); const fA = document.getElementById('calc-add-fields'); if (fI) fI.style.display = mode === 'interval' ? 'block' : 'none'; if (fA) fA.style.display = mode === 'add' ? 'block' : 'none'; if (mode === 'interval') calculateInterval(); else calculateAdd(); }
+function closeModal(e) { 
+    if (notesPinned && activeMainPanelId === 'modal-content-notes') return; 
+    if (e && e.target.id !== 'modal-overlay') return; 
+    
+    // Verificamos si estamos dentro del editor de notas
+    const isNotesPanel = activeMainPanelId === 'modal-content-notes';
+    const editorView = document.getElementById('notes-editor-view');
+    const isEditorOpen = editorView && editorView.style.display !== 'none';
+
+    // Si estamos en el editor de notas, damos la pausa de seguridad
+    if (isNotesPanel && isEditorOpen) {
+        saveMainNote();
+        const ta = document.getElementById('notes-main-textarea');
+        const titleInput = document.getElementById('notes-title-input');
+        if (ta) ta.blur();
+        if (titleInput) titleInput.blur();
+
+        setTimeout(() => {
+            saveMainNote();
+            flushNotesSave();
+            
+            // Restablecer estados de las notas
+            currentDateNoteId = null;
+            projectHistory = [];
+            activeProjectId = null;
+            
+            if (editorView) editorView.style.display = 'none';
+            const header = document.getElementById('notes-editor-header');
+            if (header) header.style.display = 'none';
+            const listView = document.getElementById('notes-list-view');
+            if (listView) listView.style.display = 'flex';
+            const topBar = document.getElementById('notes-top-bar');
+            if (topBar) topBar.style.display = 'flex';
+
+            // Ejecutamos el cierre real del modal
+            _executeCloseModal(e);
+        }, 200); // 200ms para que el teclado no pierda los párrafos
+        return;
+    }
+
+    // Si no estamos en el editor de notas, cerramos normal
+    _executeCloseModal(e);
+}
+
+// Esta función es la que cierra el modal de verdad (la que tenías antes)
+function _executeCloseModal(e) {
+    flushNotesSave(); 
+    if (activeMainPanelId) saveModalState(document.getElementById('main-modal-card'), getMainPanelStateKey()); 
+    try { saveModalState(document.getElementById('dual-notes-card'), 'wkModalState-dual-notes'); } catch(_) {} 
+    document.getElementById('modal-overlay').classList.remove('active'); 
+    document.getElementById('modal-overlay').classList.remove('dual-mode-active'); 
+    document.getElementById('main-modal-card').classList.remove('wide'); 
+    document.getElementById('main-modal-card').classList.remove('notes-active'); 
+    document.getElementById('main-modal-card').classList.remove('notes-pinned'); 
+    notesPinned = false; 
+    document.getElementById('dual-notes-card').style.display = 'none'; 
+    editingEntornoId = null; 
+    currentTimerForMenu = null; 
+    editingNewBoxContext = null; 
+    currentBoxForContents = null; 
+    ['work','marker','block','day','daystats','taskcreate','metrics','general','goal','addtimer','notes','timecalc','history','timermenu','newbox','boxcontents','focus','ai'].forEach(id => { 
+        const el = document.getElementById('modal-content-' + id); 
+        if (el) el.style.display = 'none'; 
+    }); 
+    activeMainPanelId = null; 
+    updateMinimizeBtnVisibility(); 
+    updateBodyOverflow(); 
+    updateTimersDisplayValues(); 
+}
+    function setCalcMode(mode) { calcMode = mode; const bI = document.getElementById('calc-mode-btn-interval'); const bA = document.getElementById('calc-mode-btn-add'); if (bI) bI.classList.toggle('active', mode === 'interval'); if (bA) bA.classList.toggle('active', mode === 'add'); const fI = document.getElementById('calc-interval-fields'); const fA = document.getElementById('calc-add-fields'); if (fI) fI.style.display = mode === 'interval' ? 'block' : 'none'; if (fA) fA.style.display = mode === 'add' ? 'block' : 'none'; if (mode === 'interval') calculateInterval(); else calculateAdd(); }
 function openTimeCalcModal() { document.querySelectorAll('#main-modal-card > div[id^="modal-content-"]').forEach(el => el.style.display = 'none'); document.getElementById('modal-content-timecalc').style.display = 'block'; switchPanelState('modal-content-timecalc'); const n = new Date(); const sH = String(n.getHours()).padStart(2, '0') + ':00'; const eH = String((n.getHours() + 1) % 24).padStart(2, '0') + ':00'; document.getElementById('inp-calc-start').value = sH; document.getElementById('inp-calc-end').value = eH; document.getElementById('inp-add-base').value = String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'); document.getElementById('inp-add-h').value = ''; document.getElementById('inp-add-m').value = ''; setCalcMode('interval'); openModal(); document.getElementById('inp-calc-start').focus(); }
 function calculateInterval() { const sV = document.getElementById('inp-calc-start').value; const eV = document.getElementById('inp-calc-end').value; const rE = document.getElementById('calc-result'); if (!rE) return; if (!sV || !eV) { rE.innerHTML = '<span style="color:var(--muted);font-size:0.82rem;">Ingresa ambas horas</span>'; return; } const [sh, sm] = sV.split(':').map(Number); const [eh, em] = eV.split(':').map(Number); let sS = sh * 3600 + sm * 60; let eS = eh * 3600 + em * 60; let d = eS - sS; let cr = false; if (d < 0) { d += 24 * 3600; cr = true; } if (d === 0) { rE.innerHTML = '<span style="color:var(--muted);font-size:0.82rem;">Misma hora</span>'; return; } const h = Math.floor(d / 3600), m = Math.floor((d % 3600) / 60), s = d % 60; const p = []; if (h > 0) p.push(`${h}h`); if (m > 0) p.push(`${m}m`); if (s > 0) p.push(`${s}s`); rE.innerHTML = `<div style="font-size:2rem;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;">${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}</div><div style="font-size:0.82rem;color:var(--subtext);margin-top:6px;font-weight:500;">${p.join(' ')}</div>${cr ? `<div style="font-size:0.72rem;color:var(--work);margin-top:8px;font-weight:600;">Cruza medianoche</div>` : ''}<div style="font-size:0.68rem;color:var(--muted);margin-top:6px;">Total: ${Math.floor(d/60)} min</div>`; }
 function calculateAdd() { const bV = document.getElementById('inp-add-base').value; const h = parseInt(document.getElementById('inp-add-h').value) || 0; const m = parseInt(document.getElementById('inp-add-m').value) || 0; const rE = document.getElementById('calc-add-result'); if (!rE) return; if (!bV) { rE.innerHTML = '<span style="color:var(--muted);font-size:0.82rem;">Ingresa hora base</span>'; return; } const [bh, bm] = bV.split(':').map(Number); const tM = bh * 60 + bm + h * 60 + m; const dC = Math.floor(tM / (24 * 60)); const mM = ((tM % (24 * 60)) + 24 * 60) % (24 * 60); const rh = Math.floor(mM / 60), rm = mM % 60; const rS = `${String(rh).padStart(2,'0')}:${String(rm).padStart(2,'0')}`; const p = []; if (h > 0) p.push(`${h}h`); if (m > 0) p.push(`${m}m`); if (p.length === 0) p.push('0m'); rE.innerHTML = `<div style="font-size:0.68rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em;font-weight:700;margin-bottom:4px;">Resultado</div><div style="font-size:2rem;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;">${rS}</div><div style="font-size:0.82rem;color:var(--subtext);margin-top:6px;font-weight:500;">${bV} + ${p.join(' ')}</div>${dC > 0 ? `<div style="font-size:0.72rem;color:var(--work);margin-top:8px;font-weight:600;">Cruza ${dC} día${dC > 1 ? 's' : ''}</div>` : ''}`; }

@@ -2256,14 +2256,15 @@ function openNoteEditor(noteId) {
     }
 }
 function closeNotesEditorToList() {
+    isClosingNote = true; // 🛡️ Activamos el escudo
+    
     const ta = document.getElementById('notes-main-textarea');
     const titleInput = document.getElementById('notes-title-input');
     
-    // Ya NO llamamos a saveMainNote() aquí, porque el oninput ya lo hizo.
-    // Solo forzamos a que se escriba en la memoria del teléfono.
-    flushNotesSave();
+    saveMainNote(); // Guardamos el texto real
+    flushNotesSave(); // Lo escribimos en el disco del teléfono
     
-    if (ta) ta.blur();
+    if (ta) ta.blur(); // El teclado se cierra (aquí es donde Android intentaba borrar)
     if (titleInput) titleInput.blur();
 
     const mode = document.getElementById('notes-mode').value;
@@ -2273,6 +2274,7 @@ function closeNotesEditorToList() {
             projectHistory.pop(); 
             activeProjectId = projectHistory[projectHistory.length - 1]; 
             loadProjectContext(); 
+            isClosingNote = false; // 🛡️ Apagamos el escudo
             return; 
         } else {
             projectHistory = [];
@@ -2301,8 +2303,8 @@ function closeNotesEditorToList() {
     if (topBar) topBar.style.display = 'flex';
     
     renderNotesList();
+    isClosingNote = false; // 🛡️ Apagamos el escudo al terminar
 }
-
 function onNotesFabClick() {
     const mode = document.getElementById('notes-mode').value;
     
@@ -2821,8 +2823,12 @@ let undoStack = [];
 let redoStack = [];
 let isUndoRedoAction = false;
 let lastSavedHtml = '';
-
+    let isClosingNote = false;
 function saveMainNote() { 
+     if (isClosingNote) return; // EL ESCUDO: Si estamos cerrando, no guardes nada.
+    try {
+        const m = document.getElementById('notes-mode').value; 
+        // ... (el resto de tu función sigue igual)
     try {
         const m = document.getElementById('notes-mode').value; 
         const ta = document.getElementById('notes-main-textarea'); 
@@ -3243,8 +3249,9 @@ function closeModal(e) {
     const editorView = document.getElementById('notes-editor-view');
     const isEditorOpen = editorView && editorView.style.display !== 'none';
 
-    // Si estamos en el editor de notas, cerramos sin forzar guardado extra
     if (isNotesPanel && isEditorOpen) {
+        isClosingNote = true; // 🛡️ Escudo
+        
         flushNotesSave();
         const ta = document.getElementById('notes-main-textarea');
         const titleInput = document.getElementById('notes-title-input');
@@ -3264,6 +3271,7 @@ function closeModal(e) {
         if (topBar) topBar.style.display = 'flex';
 
         _executeCloseModal(e);
+        isClosingNote = false; // 🛡️ Apagamos el escudo
         return;
     }
 

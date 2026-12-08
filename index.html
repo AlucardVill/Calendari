@@ -2259,57 +2259,48 @@ function closeNotesEditorToList() {
     const ta = document.getElementById('notes-main-textarea');
     const titleInput = document.getElementById('notes-title-input');
     
-    // 1. Guardado rápido de seguridad
-    saveMainNote();
+    // Ya NO llamamos a saveMainNote() aquí, porque el oninput ya lo hizo.
+    // Solo forzamos a que se escriba en la memoria del teléfono.
+    flushNotesSave();
     
-    // 2. Quitamos el foco para obligar al teclado a soltar el último párrafo
     if (ta) ta.blur();
     if (titleInput) titleInput.blur();
-    
-    // 3. Damos 250ms (un parpadeo) para que el móvil procese las letras pendientes
-    setTimeout(() => {
-        // 4. Guardado definitivo con el texto completo
-        saveMainNote();
-        flushNotesSave();
 
-        const mode = document.getElementById('notes-mode').value;
-        
-        if (mode === 'projects') {
-            if (projectHistory.length > 1) {
-                projectHistory.pop(); 
-                activeProjectId = projectHistory[projectHistory.length - 1]; 
-                loadProjectContext(); 
-                return; 
-            } else {
-                projectHistory = [];
-                activeProjectId = null;
-            }
+    const mode = document.getElementById('notes-mode').value;
+    
+    if (mode === 'projects') {
+        if (projectHistory.length > 1) {
+            projectHistory.pop(); 
+            activeProjectId = projectHistory[projectHistory.length - 1]; 
+            loadProjectContext(); 
+            return; 
         } else {
-            if (currentDateNoteId) {
-                const found = findNoteById(currentDateNoteId);
-                if (found) {
-                    const txt = (found.note.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
-                    const titleTxt = titleInput ? titleInput.value.trim() : '';
-                    if (!txt && !titleTxt) {
-                        deleteNoteById(currentDateNoteId);
-                        scheduleNotesSave();
-                    }
+            projectHistory = [];
+            activeProjectId = null;
+        }
+    } else {
+        if (currentDateNoteId) {
+            const found = findNoteById(currentDateNoteId);
+            if (found) {
+                const txt = (found.note.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+                const titleTxt = titleInput ? titleInput.value.trim() : '';
+                if (!txt && !titleTxt) {
+                    deleteNoteById(currentDateNoteId);
+                    scheduleNotesSave();
                 }
             }
-            currentDateNoteId = null;
         }
+        currentDateNoteId = null;
+    }
 
-        // Ocultar editor y mostrar listado
-        document.getElementById('notes-editor-view').style.display = 'none';
-        document.getElementById('notes-editor-header').style.display = 'none';
-        document.getElementById('notes-list-view').style.display = 'flex';
-        
-        // Restaurar barra superior
-        const topBar = document.getElementById('notes-top-bar');
-        if (topBar) topBar.style.display = 'flex';
-        
-        renderNotesList();
-    }, 250); // <-- 250 milisegundos para que el teclado no pierda los párrafos
+    document.getElementById('notes-editor-view').style.display = 'none';
+    document.getElementById('notes-editor-header').style.display = 'none';
+    document.getElementById('notes-list-view').style.display = 'flex';
+    
+    const topBar = document.getElementById('notes-top-bar');
+    if (topBar) topBar.style.display = 'flex';
+    
+    renderNotesList();
 }
 
 function onNotesFabClick() {
@@ -2562,15 +2553,19 @@ document.getElementById('notes-main-textarea').addEventListener('pointerup', (e)
     if (linkPressTimer) { clearTimeout(linkPressTimer); linkPressTimer = null; }
     
     // Si fue un toque rápido, navegar
-    if (lastPressedLink && !isLongPress) {
-        const targetId = lastPressedLink.dataset.target;
-                    if (targetId && notesData.projects[targetId]) {
-                    saveMainNote();
-                    activeProjectId = targetId;
-                    projectHistory.push(targetId); // Guardamos a dónde vamos
-                    loadProjectContext();
-                }  
-    }
+   if (lastPressedLink && !isLongPress) {
+    const targetId = lastPressedLink.dataset.target;
+    const ta = document.getElementById('notes-main-textarea');
+    
+    flushNotesSave(); // Guarda en memoria lo que ya capturó el oninput
+    if (ta) ta.blur(); // Cierra el teclado para evitar que se borre
+
+    if (targetId && notesData.projects[targetId]) {
+        activeProjectId = targetId;
+        projectHistory.push(targetId); 
+        loadProjectContext();
+    }  
+}
     lastPressedLink = null;
     isLongPress = false;
 });
@@ -3244,47 +3239,36 @@ function closeModal(e) {
     if (notesPinned && activeMainPanelId === 'modal-content-notes') return; 
     if (e && e.target.id !== 'modal-overlay') return; 
     
-    // Verificamos si estamos dentro del editor de notas
     const isNotesPanel = activeMainPanelId === 'modal-content-notes';
     const editorView = document.getElementById('notes-editor-view');
     const isEditorOpen = editorView && editorView.style.display !== 'none';
 
-    // Si estamos en el editor de notas, damos la pausa de seguridad
+    // Si estamos en el editor de notas, cerramos sin forzar guardado extra
     if (isNotesPanel && isEditorOpen) {
-        saveMainNote();
+        flushNotesSave();
         const ta = document.getElementById('notes-main-textarea');
         const titleInput = document.getElementById('notes-title-input');
         if (ta) ta.blur();
         if (titleInput) titleInput.blur();
 
-        setTimeout(() => {
-            saveMainNote();
-            flushNotesSave();
-            
-            // Restablecer estados de las notas
-            currentDateNoteId = null;
-            projectHistory = [];
-            activeProjectId = null;
-            
-            if (editorView) editorView.style.display = 'none';
-            const header = document.getElementById('notes-editor-header');
-            if (header) header.style.display = 'none';
-            const listView = document.getElementById('notes-list-view');
-            if (listView) listView.style.display = 'flex';
-            const topBar = document.getElementById('notes-top-bar');
-            if (topBar) topBar.style.display = 'flex';
+        currentDateNoteId = null;
+        projectHistory = [];
+        activeProjectId = null;
+        
+        if (editorView) editorView.style.display = 'none';
+        const header = document.getElementById('notes-editor-header');
+        if (header) header.style.display = 'none';
+        const listView = document.getElementById('notes-list-view');
+        if (listView) listView.style.display = 'flex';
+        const topBar = document.getElementById('notes-top-bar');
+        if (topBar) topBar.style.display = 'flex';
 
-            // Ejecutamos el cierre real del modal
-            _executeCloseModal(e);
-        }, 200); // 200ms para que el teclado no pierda los párrafos
+        _executeCloseModal(e);
         return;
     }
 
-    // Si no estamos en el editor de notas, cerramos normal
     _executeCloseModal(e);
 }
-
-// Esta función es la que cierra el modal de verdad (la que tenías antes)
 function _executeCloseModal(e) {
     flushNotesSave(); 
     if (activeMainPanelId) saveModalState(document.getElementById('main-modal-card'), getMainPanelStateKey()); 

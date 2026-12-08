@@ -2821,65 +2821,68 @@ function enforcePendingTypingFont(ta) {
     }
 }
 
-function saveMainNote() { 
-    try {
-    const m = document.getElementById('notes-mode').value; 
-    const ta = document.getElementById('notes-main-textarea'); 
-    if (!isUndoRedoAction) enforcePendingTypingFont(ta);
-    
-    if (!isUndoRedoAction) {
-
-        const currentHtml = ta.innerHTML;
-        if (currentHtml !== lastSavedHtml) {
-            undoStack.push(lastSavedHtml);
-            lastSavedHtml = currentHtml;
-            redoStack = [];
-            if (undoStack.length > 50) undoStack.shift();
-        }
-    }
-    
-        if (m === 'general') {
-        notesData.general = ta.innerHTML; 
-    } else if (m === 'date') { 
-        const d = document.getElementById('notes-date-picker').value; 
-        if (d) {
-            const html = ta.innerHTML;
-            const titleVal = document.getElementById('notes-title-input').value.trim();
-            const isEmpty = !html || html.trim() === '' || html === '<br>' || html === '<div><br></div>';
-            const found = currentDateNoteId ? findNoteById(currentDateNoteId) : null;
-                       if (found) {
-                found.note.html = html;
-                found.note.title = titleVal || 'Sin título';
-                found.note.updatedAt = new Date().getTime();
-                
-            } else if (!isEmpty || titleVal) {
-                const n = createNoteForDate(d, titleVal || 'Sin título', html);
-                currentDateNoteId = n.id;
-                
-            }
-        }
-    } else if (m === 'projects') {
-        if (notesData.projects[activeProjectId]) {
-            ta.querySelectorAll('.wiki-link').forEach(link => {
-                if (link.innerText.trim() === '') link.remove();
-            });
-            notesData.projects[activeProjectId].html = ta.innerHTML;
-            notesData.projects[activeProjectId].updatedAt = Date.now();
-        }
-    }
-    scheduleNotesSave(); 
-    renderDayTaskMarks(); 
-    if (m === 'date') { 
-        clearTimeout(notesIndexRefreshTimer); 
-        notesIndexRefreshTimer = setTimeout(() => { populateNotesIndex(document.getElementById('notes-date-picker').value); }, 800); 
-    } 
-}
 let _savedRange = null;
 let undoStack = [];
 let redoStack = [];
 let isUndoRedoAction = false;
 let lastSavedHtml = '';
-} catch(e) {}    
+
+function saveMainNote() { 
+    try {
+        const m = document.getElementById('notes-mode').value; 
+        const ta = document.getElementById('notes-main-textarea'); 
+        if (!isUndoRedoAction && typeof enforcePendingTypingFont === 'function') enforcePendingTypingFont(ta);
+        
+        if (!isUndoRedoAction) {
+            const currentHtml = ta.innerHTML;
+            if (currentHtml !== lastSavedHtml) {
+                undoStack.push(lastSavedHtml);
+                lastSavedHtml = currentHtml;
+                redoStack = [];
+                if (undoStack.length > 50) undoStack.shift();
+            }
+        }
+        
+        if (m === 'general') {
+            notesData.general = ta.innerHTML; 
+        } else if (m === 'date') { 
+            const d = document.getElementById('notes-date-picker').value; 
+            if (d) {
+                const html = ta.innerHTML;
+                const titleInput = document.getElementById('notes-title-input');
+                const titleVal = titleInput ? titleInput.value.trim() : '';
+                const isEmpty = !html || html.trim() === '' || html === '<br>' || html === '<div><br></div>';
+                const found = currentDateNoteId ? findNoteById(currentDateNoteId) : null;
+                
+                if (found) {
+                    found.note.html = html;
+                    found.note.title = titleVal || 'Sin título';
+                    found.note.updatedAt = new Date().getTime();
+                } else if (!isEmpty || titleVal) {
+                    const n = createNoteForDate(d, titleVal || 'Sin título', html);
+                    currentDateNoteId = n.id;
+                }
+            }
+        } else if (m === 'projects') {
+            if (notesData.projects[activeProjectId]) {
+                ta.querySelectorAll('.wiki-link').forEach(link => {
+                    if (link.innerText.trim() === '') link.remove();
+                });
+                notesData.projects[activeProjectId].html = ta.innerHTML;
+                notesData.projects[activeProjectId].updatedAt = Date.now();
+            }
+        }
+        
+        scheduleNotesSave(); 
+        renderDayTaskMarks(); 
+        if (m === 'date') { 
+            clearTimeout(notesIndexRefreshTimer); 
+            notesIndexRefreshTimer = setTimeout(() => { populateNotesIndex(document.getElementById('notes-date-picker').value); }, 800); 
+        } 
+    } catch(e) { 
+        console.error("Error guardando nota:", e); 
+    }
+}
 function saveSelection() { if (window.getSelection) { const s = window.getSelection(); if (s.getRangeAt && s.rangeCount) _savedRange = s.getRangeAt(0); } else if (document.selection && document.selection.createRange) _savedRange = document.selection.createRange(); }
 function restoreSelection() { if (_savedRange) { if (window.getSelection) { const s = window.getSelection(); s.removeAllRanges(); s.addRange(_savedRange); } else if (document.selection && _savedRange.select) _savedRange.select(); } }
     function formatDoc(cmd, val) { 

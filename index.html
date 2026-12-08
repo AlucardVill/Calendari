@@ -2259,56 +2259,53 @@ function closeNotesEditorToList() {
     const ta = document.getElementById('notes-main-textarea');
     const titleInput = document.getElementById('notes-title-input');
     
-    // TRUCO MÁGICO PARA ANDROID: Forzar al teclado a soltar el último párrafo
-    if (ta) {
-        ta.focus();
-        document.execCommand('insertText', false, ' '); // Inserta un espacio
-        document.execCommand('undo'); // Lo borra inmediatamente
-    }
-    
-    // Ahora sí, guardamos con todo el texto intacto
-    saveMainNote();
-    flushNotesSave();
-    
-    // Cerramos el teclado
+    // 1. Quitamos el foco (el teclado se cierra y suelta el texto)
     if (ta) ta.blur();
     if (titleInput) titleInput.blur();
 
-    const mode = document.getElementById('notes-mode').value;
-    
-    if (mode === 'projects') {
-        if (projectHistory.length > 1) {
-            projectHistory.pop(); 
-            activeProjectId = projectHistory[projectHistory.length - 1]; 
-            loadProjectContext(); 
-            return; 
+    // 2. LA CLAVE: Esperamos 200ms a que Android asiente el texto en la pantalla
+    setTimeout(() => {
+        // 3. AHORA guardamos. La caja ya tiene todo el texto completo.
+        saveMainNote();
+        flushNotesSave();
+
+        const mode = document.getElementById('notes-mode').value;
+        
+        if (mode === 'projects') {
+            if (projectHistory.length > 1) {
+                projectHistory.pop(); 
+                activeProjectId = projectHistory[projectHistory.length - 1]; 
+                loadProjectContext(); 
+                return; 
+            } else {
+                projectHistory = [];
+                activeProjectId = null;
+            }
         } else {
-            projectHistory = [];
-            activeProjectId = null;
-        }
-    } else {
-        if (currentDateNoteId) {
-            const found = findNoteById(currentDateNoteId);
-            if (found) {
-                const txt = (found.note.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
-                const titleTxt = titleInput ? titleInput.value.trim() : '';
-                if (!txt && !titleTxt) {
-                    deleteNoteById(currentDateNoteId);
-                    scheduleNotesSave();
+            if (currentDateNoteId) {
+                const found = findNoteById(currentDateNoteId);
+                if (found) {
+                    const txt = (found.note.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+                    const titleTxt = titleInput ? titleInput.value.trim() : '';
+                    if (!txt && !titleTxt) {
+                        deleteNoteById(currentDateNoteId);
+                        scheduleNotesSave();
+                    }
                 }
             }
+            currentDateNoteId = null;
         }
-        currentDateNoteId = null;
-    }
 
-    document.getElementById('notes-editor-view').style.display = 'none';
-    document.getElementById('notes-editor-header').style.display = 'none';
-    document.getElementById('notes-list-view').style.display = 'flex';
-    
-    const topBar = document.getElementById('notes-top-bar');
-    if (topBar) topBar.style.display = 'flex';
-    
-    renderNotesList();
+        // 4. AHORA SÍ, ocultamos el editor y mostramos la lista
+        document.getElementById('notes-editor-view').style.display = 'none';
+        document.getElementById('notes-editor-header').style.display = 'none';
+        document.getElementById('notes-list-view').style.display = 'flex';
+        
+        const topBar = document.getElementById('notes-top-bar');
+        if (topBar) topBar.style.display = 'flex';
+        
+        renderNotesList();
+    }, 200); 
 }
 function onNotesFabClick() {
     const mode = document.getElementById('notes-mode').value;
@@ -2874,7 +2871,7 @@ function saveMainNote() {
                 ta.querySelectorAll('.wiki-link').forEach(link => {
                     if (link.innerText.trim() === '') link.remove();
                 });
-                notesData.projects[activeProjectId].html = ta.innerHTML;
+                notesData.projects[activeProjectId].html = currentHtml;
                 notesData.projects[activeProjectId].updatedAt = Date.now();
             }
         }
@@ -3258,32 +3255,27 @@ function closeModal(e) {
         const ta = document.getElementById('notes-main-textarea');
         const titleInput = document.getElementById('notes-title-input');
         
-        // TRUCO MÁGICO PARA ANDROID
-        if (ta) {
-            ta.focus();
-            document.execCommand('insertText', false, ' ');
-            document.execCommand('undo');
-        }
-        
-        saveMainNote();
-        flushNotesSave();
-        
         if (ta) ta.blur();
         if (titleInput) titleInput.blur();
 
-        currentDateNoteId = null;
-        projectHistory = [];
-        activeProjectId = null;
-        
-        if (editorView) editorView.style.display = 'none';
-        const header = document.getElementById('notes-editor-header');
-        if (header) header.style.display = 'none';
-        const listView = document.getElementById('notes-list-view');
-        if (listView) listView.style.display = 'flex';
-        const topBar = document.getElementById('notes-top-bar');
-        if (topBar) topBar.style.display = 'flex';
+        setTimeout(() => {
+            saveMainNote();
+            flushNotesSave();
+            
+            currentDateNoteId = null;
+            projectHistory = [];
+            activeProjectId = null;
+            
+            if (editorView) editorView.style.display = 'none';
+            const header = document.getElementById('notes-editor-header');
+            if (header) header.style.display = 'none';
+            const listView = document.getElementById('notes-list-view');
+            if (listView) listView.style.display = 'flex';
+            const topBar = document.getElementById('notes-top-bar');
+            if (topBar) topBar.style.display = 'flex';
 
-        _executeCloseModal(e);
+            _executeCloseModal(e);
+        }, 200);
         return;
     }
 

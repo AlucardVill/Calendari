@@ -2259,43 +2259,33 @@ function closeNotesEditorToList() {
     const ta = document.getElementById('notes-main-textarea');
     const titleInput = document.getElementById('notes-title-input');
     
-    // Guardamos una primera vez (por seguridad)
-    saveMainNote(); 
-    
-    // Cerramos el teclado
     if (ta) ta.blur();
     if (titleInput) titleInput.blur();
 
-    // Esperamos 300ms a que el teléfono asiente el texto y cerramos
-    setTimeout(() => {
-        saveMainNote(); // Guardado final
-        flushNotesSave();
-        
-        const mode = document.getElementById('notes-mode').value;
-        
-        if (mode === 'projects') {
-            if (projectHistory.length > 1) {
-                projectHistory.pop(); 
-                activeProjectId = projectHistory[projectHistory.length - 1]; 
-                loadProjectContext(); 
-                return; 
-            } else {
-                projectHistory = [];
-                activeProjectId = null;
-            }
+    const mode = document.getElementById('notes-mode').value;
+    
+    if (mode === 'projects') {
+        if (projectHistory.length > 1) {
+            projectHistory.pop(); 
+            activeProjectId = projectHistory[projectHistory.length - 1]; 
+            loadProjectContext(); 
+            return; 
         } else {
-            currentDateNoteId = null;
+            projectHistory = [];
+            activeProjectId = null;
         }
+    } else {
+        currentDateNoteId = null;
+    }
 
-        document.getElementById('notes-editor-view').style.display = 'none';
-        document.getElementById('notes-editor-header').style.display = 'none';
-        document.getElementById('notes-list-view').style.display = 'flex';
-        
-        const topBar = document.getElementById('notes-top-bar');
-        if (topBar) topBar.style.display = 'flex';
-        
-        renderNotesList();
-    }, 300); 
+    document.getElementById('notes-editor-view').style.display = 'none';
+    document.getElementById('notes-editor-header').style.display = 'none';
+    document.getElementById('notes-list-view').style.display = 'flex';
+    
+    const topBar = document.getElementById('notes-top-bar');
+    if (topBar) topBar.style.display = 'flex';
+    
+    renderNotesList();
 }
 function onNotesFabClick() {
     const mode = document.getElementById('notes-mode').value;
@@ -2816,6 +2806,8 @@ let redoStack = [];
 let isUndoRedoAction = false;
 let lastSavedHtml = '';
     let isClosingNote = false;
+let lastNonEmptyHtml = ''; // Variable para guardar la copia de seguridad
+
 function saveMainNote() { 
     try {
         const m = document.getElementById('notes-mode').value; 
@@ -2827,10 +2819,16 @@ function saveMainNote() {
         const currentHtml = ta.innerHTML;
         const isEmpty = !currentHtml || currentHtml.trim() === '' || currentHtml === '<br>' || currentHtml === '<div><br></div>';
 
-        // 🛡️ EL CANDADO: Si de repente está vacío, pero antes tenía texto, no guardes.
-        // Esto evita que el teclado de Android borre tus párrafos al cerrarse.
-        if (isEmpty && lastSavedHtml && lastSavedHtml.replace(/<[^>]*>/g, '').trim() !== '') {
-            return; 
+        // 🛡️ LA SOLUCIÓN REAL:
+        // Si el texto se vació de golpe, pero hace un segundo tenía contenido, es el teclado de Android borrando.
+        // Ignoramos este guardado para no perder la nota.
+        if (isEmpty && lastNonEmptyHtml && lastNonEmptyHtml.replace(/<[^>]*>/g, '').trim() !== '') {
+            return; // Abortamos el guardado para salvar tu texto
+        }
+        
+        // Si sí hay texto, actualizamos la copia de seguridad
+        if (!isEmpty) {
+            lastNonEmptyHtml = currentHtml;
         }
 
         if (!isUndoRedoAction) {
@@ -2865,7 +2863,7 @@ function saveMainNote() {
                 ta.querySelectorAll('.wiki-link').forEach(link => {
                     if (link.innerText.trim() === '') link.remove();
                 });
-                notesData.projects[activeProjectId].html = ta.innerHTML;
+                notesData.projects[activeProjectId].html = currentHtml;
                 notesData.projects[activeProjectId].updatedAt = Date.now();
             }
         }
@@ -3246,30 +3244,24 @@ function closeModal(e) {
     const isEditorOpen = editorView && editorView.style.display !== 'none';
 
     if (isNotesPanel && isEditorOpen) {
-        saveMainNote();
         const ta = document.getElementById('notes-main-textarea');
         const titleInput = document.getElementById('notes-title-input');
         if (ta) ta.blur();
         if (titleInput) titleInput.blur();
 
-        setTimeout(() => {
-            saveMainNote();
-            flushNotesSave();
-            
-            currentDateNoteId = null;
-            projectHistory = [];
-            activeProjectId = null;
-            
-            if (editorView) editorView.style.display = 'none';
-            const header = document.getElementById('notes-editor-header');
-            if (header) header.style.display = 'none';
-            const listView = document.getElementById('notes-list-view');
-            if (listView) listView.style.display = 'flex';
-            const topBar = document.getElementById('notes-top-bar');
-            if (topBar) topBar.style.display = 'flex';
+        currentDateNoteId = null;
+        projectHistory = [];
+        activeProjectId = null;
+        
+        if (editorView) editorView.style.display = 'none';
+        const header = document.getElementById('notes-editor-header');
+        if (header) header.style.display = 'none';
+        const listView = document.getElementById('notes-list-view');
+        if (listView) listView.style.display = 'flex';
+        const topBar = document.getElementById('notes-top-bar');
+        if (topBar) topBar.style.display = 'flex';
 
-            _executeCloseModal(e);
-        }, 300);
+        _executeCloseModal(e);
         return;
     }
 

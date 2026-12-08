@@ -2259,16 +2259,18 @@ function closeNotesEditorToList() {
     const ta = document.getElementById('notes-main-textarea');
     const titleInput = document.getElementById('notes-title-input');
     
-    // 1. Guardamos la foto del texto actual ANTES de cerrar el teclado
+    // Guardamos una primera vez (por seguridad)
     saveMainNote(); 
-    flushNotesSave();
     
-    // 2. Cerramos el teclado
+    // Cerramos el teclado
     if (ta) ta.blur();
     if (titleInput) titleInput.blur();
 
-    // 3. Esperamos 50ms a que Android termine de cerrar el teclado
+    // Esperamos 300ms a que el teléfono asiente el texto y cerramos
     setTimeout(() => {
+        saveMainNote(); // Guardado final
+        flushNotesSave();
+        
         const mode = document.getElementById('notes-mode').value;
         
         if (mode === 'projects') {
@@ -2285,7 +2287,6 @@ function closeNotesEditorToList() {
             currentDateNoteId = null;
         }
 
-        // 4. Cambiamos a la vista de lista
         document.getElementById('notes-editor-view').style.display = 'none';
         document.getElementById('notes-editor-header').style.display = 'none';
         document.getElementById('notes-list-view').style.display = 'flex';
@@ -2294,7 +2295,7 @@ function closeNotesEditorToList() {
         if (topBar) topBar.style.display = 'flex';
         
         renderNotesList();
-    }, 50); 
+    }, 300); 
 }
 function onNotesFabClick() {
     const mode = document.getElementById('notes-mode').value;
@@ -2816,8 +2817,6 @@ let isUndoRedoAction = false;
 let lastSavedHtml = '';
     let isClosingNote = false;
 function saveMainNote() { 
-    if (typeof isClosingNote !== 'undefined' && isClosingNote) return; 
-    
     try {
         const m = document.getElementById('notes-mode').value; 
         const ta = document.getElementById('notes-main-textarea'); 
@@ -2825,8 +2824,16 @@ function saveMainNote() {
 
         if (!isUndoRedoAction && typeof enforcePendingTypingFont === 'function') enforcePendingTypingFont(ta);
         
+        const currentHtml = ta.innerHTML;
+        const isEmpty = !currentHtml || currentHtml.trim() === '' || currentHtml === '<br>' || currentHtml === '<div><br></div>';
+
+        // 🛡️ EL CANDADO: Si de repente está vacío, pero antes tenía texto, no guardes.
+        // Esto evita que el teclado de Android borre tus párrafos al cerrarse.
+        if (isEmpty && lastSavedHtml && lastSavedHtml.replace(/<[^>]*>/g, '').trim() !== '') {
+            return; 
+        }
+
         if (!isUndoRedoAction) {
-            const currentHtml = ta.innerHTML;
             if (currentHtml !== lastSavedHtml) {
                 undoStack.push(lastSavedHtml);
                 lastSavedHtml = currentHtml;
@@ -2836,22 +2843,20 @@ function saveMainNote() {
         }
         
         if (m === 'general') {
-            notesData.general = ta.innerHTML; 
+            notesData.general = currentHtml; 
         } else if (m === 'date') { 
             const d = document.getElementById('notes-date-picker').value; 
             if (d) {
-                const html = ta.innerHTML;
                 const titleInput = document.getElementById('notes-title-input');
                 const titleVal = titleInput ? titleInput.value.trim() : '';
-                const isEmpty = !html || html.trim() === '' || html === '<br>' || html === '<div><br></div>';
                 const found = currentDateNoteId ? findNoteById(currentDateNoteId) : null;
                 
                 if (found) {
-                    found.note.html = html;
+                    found.note.html = currentHtml;
                     found.note.title = titleVal || 'Sin título';
                     found.note.updatedAt = new Date().getTime();
                 } else if (!isEmpty || titleVal) {
-                    const n = createNoteForDate(d, titleVal || 'Sin título', html);
+                    const n = createNoteForDate(d, titleVal || 'Sin título', currentHtml);
                     currentDateNoteId = n.id;
                 }
             }
@@ -3241,28 +3246,30 @@ function closeModal(e) {
     const isEditorOpen = editorView && editorView.style.display !== 'none';
 
     if (isNotesPanel && isEditorOpen) {
-        isClosingNote = true; // 🛡️ Escudo
-        
-        flushNotesSave();
+        saveMainNote();
         const ta = document.getElementById('notes-main-textarea');
         const titleInput = document.getElementById('notes-title-input');
         if (ta) ta.blur();
         if (titleInput) titleInput.blur();
 
-        currentDateNoteId = null;
-        projectHistory = [];
-        activeProjectId = null;
-        
-        if (editorView) editorView.style.display = 'none';
-        const header = document.getElementById('notes-editor-header');
-        if (header) header.style.display = 'none';
-        const listView = document.getElementById('notes-list-view');
-        if (listView) listView.style.display = 'flex';
-        const topBar = document.getElementById('notes-top-bar');
-        if (topBar) topBar.style.display = 'flex';
+        setTimeout(() => {
+            saveMainNote();
+            flushNotesSave();
+            
+            currentDateNoteId = null;
+            projectHistory = [];
+            activeProjectId = null;
+            
+            if (editorView) editorView.style.display = 'none';
+            const header = document.getElementById('notes-editor-header');
+            if (header) header.style.display = 'none';
+            const listView = document.getElementById('notes-list-view');
+            if (listView) listView.style.display = 'flex';
+            const topBar = document.getElementById('notes-top-bar');
+            if (topBar) topBar.style.display = 'flex';
 
-        _executeCloseModal(e);
-        isClosingNote = false; // 🛡️ Apagamos el escudo
+            _executeCloseModal(e);
+        }, 300);
         return;
     }
 

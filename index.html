@@ -2259,6 +2259,18 @@ function closeNotesEditorToList() {
     const ta = document.getElementById('notes-main-textarea');
     const titleInput = document.getElementById('notes-title-input');
     
+    // TRUCO MÁGICO PARA ANDROID: Forzar al teclado a soltar el último párrafo
+    if (ta) {
+        ta.focus();
+        document.execCommand('insertText', false, ' '); // Inserta un espacio
+        document.execCommand('undo'); // Lo borra inmediatamente
+    }
+    
+    // Ahora sí, guardamos con todo el texto intacto
+    saveMainNote();
+    flushNotesSave();
+    
+    // Cerramos el teclado
     if (ta) ta.blur();
     if (titleInput) titleInput.blur();
 
@@ -2275,6 +2287,17 @@ function closeNotesEditorToList() {
             activeProjectId = null;
         }
     } else {
+        if (currentDateNoteId) {
+            const found = findNoteById(currentDateNoteId);
+            if (found) {
+                const txt = (found.note.html || '').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+                const titleTxt = titleInput ? titleInput.value.trim() : '';
+                if (!txt && !titleTxt) {
+                    deleteNoteById(currentDateNoteId);
+                    scheduleNotesSave();
+                }
+            }
+        }
         currentDateNoteId = null;
     }
 
@@ -2819,18 +2842,6 @@ function saveMainNote() {
         const currentHtml = ta.innerHTML;
         const isEmpty = !currentHtml || currentHtml.trim() === '' || currentHtml === '<br>' || currentHtml === '<div><br></div>';
 
-        // 🛡️ LA SOLUCIÓN REAL:
-        // Si el texto se vació de golpe, pero hace un segundo tenía contenido, es el teclado de Android borrando.
-        // Ignoramos este guardado para no perder la nota.
-        if (isEmpty && lastNonEmptyHtml && lastNonEmptyHtml.replace(/<[^>]*>/g, '').trim() !== '') {
-            return; // Abortamos el guardado para salvar tu texto
-        }
-        
-        // Si sí hay texto, actualizamos la copia de seguridad
-        if (!isEmpty) {
-            lastNonEmptyHtml = currentHtml;
-        }
-
         if (!isUndoRedoAction) {
             if (currentHtml !== lastSavedHtml) {
                 undoStack.push(lastSavedHtml);
@@ -2863,7 +2874,7 @@ function saveMainNote() {
                 ta.querySelectorAll('.wiki-link').forEach(link => {
                     if (link.innerText.trim() === '') link.remove();
                 });
-                notesData.projects[activeProjectId].html = currentHtml;
+                notesData.projects[activeProjectId].html = ta.innerHTML;
                 notesData.projects[activeProjectId].updatedAt = Date.now();
             }
         }
@@ -3246,6 +3257,17 @@ function closeModal(e) {
     if (isNotesPanel && isEditorOpen) {
         const ta = document.getElementById('notes-main-textarea');
         const titleInput = document.getElementById('notes-title-input');
+        
+        // TRUCO MÁGICO PARA ANDROID
+        if (ta) {
+            ta.focus();
+            document.execCommand('insertText', false, ' ');
+            document.execCommand('undo');
+        }
+        
+        saveMainNote();
+        flushNotesSave();
+        
         if (ta) ta.blur();
         if (titleInput) titleInput.blur();
 
